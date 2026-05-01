@@ -3,18 +3,11 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 77;
+	objectVersion = 100;
 	objects = {
 
 /* Begin PBXContainerItemProxy section */
 		17B428232FA20E9A00714777 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 17B4280B2FA20E9900714777 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 17B428122FA20E9900714777;
-			remoteInfo = QBTSwift;
-		};
-		17B4282D2FA20E9A00714777 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 17B4280B2FA20E9900714777 /* Project object */;
 			proxyType = 1;
@@ -26,12 +19,24 @@
 /* Begin PBXFileReference section */
 		17B428132FA20E9900714777 /* QBTSwift.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = QBTSwift.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		17B428222FA20E9A00714777 /* QBTSwiftTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = QBTSwiftTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		17B4282C2FA20E9A00714777 /* QBTSwiftUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = QBTSwiftUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		17B428402FA20E9A00714777 /* Exceptions for "QBTSwift" folder in "QBTSwift" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 17B428122FA20E9900714777 /* QBTSwift */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		17B428152FA20E9900714777 /* QBTSwift */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				17B428402FA20E9A00714777 /* Exceptions for "QBTSwift" folder in "QBTSwift" target */,
+			);
 			path = QBTSwift;
 			sourceTree = "<group>";
 		};
@@ -40,34 +45,18 @@
 			path = QBTSwiftTests;
 			sourceTree = "<group>";
 		};
-		17B4282F2FA20E9A00714777 /* QBTSwiftUITests */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = QBTSwiftUITests;
-			sourceTree = "<group>";
-		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		17B428102FA20E9900714777 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
 			files = (
 			);
-			runOnlyForDeploymentPostprocessing = 0;
 		};
 		17B4281F2FA20E9A00714777 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
 			files = (
 			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		17B428292FA20E9A00714777 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
@@ -77,7 +66,6 @@
 			children = (
 				17B428152FA20E9900714777 /* QBTSwift */,
 				17B428252FA20E9A00714777 /* QBTSwiftTests */,
-				17B4282F2FA20E9A00714777 /* QBTSwiftUITests */,
 				17B428142FA20E9900714777 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -87,7 +75,6 @@
 			children = (
 				17B428132FA20E9900714777 /* QBTSwift.app */,
 				17B428222FA20E9A00714777 /* QBTSwiftTests.xctest */,
-				17B4282C2FA20E9A00714777 /* QBTSwiftUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -105,14 +92,10 @@
 			);
 			buildRules = (
 			);
-			dependencies = (
-			);
 			fileSystemSynchronizedGroups = (
 				17B428152FA20E9900714777 /* QBTSwift */,
 			);
 			name = QBTSwift;
-			packageProductDependencies = (
-			);
 			productName = QBTSwift;
 			productReference = 17B428132FA20E9900714777 /* QBTSwift.app */;
 			productType = "com.apple.product-type.application";
@@ -134,34 +117,9 @@
 				17B428252FA20E9A00714777 /* QBTSwiftTests */,
 			);
 			name = QBTSwiftTests;
-			packageProductDependencies = (
-			);
 			productName = QBTSwiftTests;
 			productReference = 17B428222FA20E9A00714777 /* QBTSwiftTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
-		};
-		17B4282B2FA20E9A00714777 /* QBTSwiftUITests */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 17B4283C2FA20E9A00714777 /* Build configuration list for PBXNativeTarget "QBTSwiftUITests" */;
-			buildPhases = (
-				17B428282FA20E9A00714777 /* Sources */,
-				17B428292FA20E9A00714777 /* Frameworks */,
-				17B4282A2FA20E9A00714777 /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				17B4282E2FA20E9A00714777 /* PBXTargetDependency */,
-			);
-			fileSystemSynchronizedGroups = (
-				17B4282F2FA20E9A00714777 /* QBTSwiftUITests */,
-			);
-			name = QBTSwiftUITests;
-			packageProductDependencies = (
-			);
-			productName = QBTSwiftUITests;
-			productReference = 17B4282C2FA20E9A00714777 /* QBTSwiftUITests.xctest */;
-			productType = "com.apple.product-type.bundle.ui-testing";
 		};
 /* End PBXNativeTarget section */
 
@@ -180,10 +138,6 @@
 						CreatedOnToolsVersion = 26.5;
 						TestTargetID = 17B428122FA20E9900714777;
 					};
-					17B4282B2FA20E9A00714777 = {
-						CreatedOnToolsVersion = 26.5;
-						TestTargetID = 17B428122FA20E9900714777;
-					};
 				};
 			};
 			buildConfigurationList = 17B4280E2FA20E9900714777 /* Build configuration list for PBXProject "QBTSwift" */;
@@ -195,14 +149,13 @@
 			);
 			mainGroup = 17B4280A2FA20E9900714777;
 			minimizedProjectReferenceProxies = 1;
-			preferredProjectObjectVersion = 77;
+			preferredProjectObjectVersion = 100;
 			productRefGroup = 17B428142FA20E9900714777 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
 				17B428122FA20E9900714777 /* QBTSwift */,
 				17B428212FA20E9A00714777 /* QBTSwiftTests */,
-				17B4282B2FA20E9A00714777 /* QBTSwiftUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -210,48 +163,26 @@
 /* Begin PBXResourcesBuildPhase section */
 		17B428112FA20E9900714777 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
 			files = (
 			);
-			runOnlyForDeploymentPostprocessing = 0;
 		};
 		17B428202FA20E9A00714777 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
 			files = (
 			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		17B4282A2FA20E9A00714777 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		17B4280F2FA20E9900714777 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
 			files = (
 			);
-			runOnlyForDeploymentPostprocessing = 0;
 		};
 		17B4281E2FA20E9A00714777 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
 			files = (
 			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		17B428282FA20E9A00714777 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
@@ -261,15 +192,10 @@
 			target = 17B428122FA20E9900714777 /* QBTSwift */;
 			targetProxy = 17B428232FA20E9A00714777 /* PBXContainerItemProxy */;
 		};
-		17B4282E2FA20E9A00714777 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 17B428122FA20E9900714777 /* QBTSwift */;
-			targetProxy = 17B4282D2FA20E9A00714777 /* PBXContainerItemProxy */;
-		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
-		17B428342FA20E9A00714777 /* Debug */ = {
+		17B428342FA20E9A00714777 /* Debug configuration for PBXProject "QBTSwift" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -331,7 +257,7 @@
 			};
 			name = Debug;
 		};
-		17B428352FA20E9A00714777 /* Release */ = {
+		17B428352FA20E9A00714777 /* Release configuration for PBXProject "QBTSwift" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -385,95 +311,107 @@
 			};
 			name = Release;
 		};
-		17B428372FA20E9A00714777 /* Debug */ = {
+		17B428372FA20E9A00714777 /* Debug configuration for PBXNativeTarget "QBTSwift" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = QBTSwiftIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = WAF7349DD7;
 				ENABLE_APP_SANDBOX = YES;
+				ENABLE_FILE_ACCESS_DOWNLOADS_FOLDER = readwrite;
 				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
 				ENABLE_PREVIEWS = YES;
-				ENABLE_USER_SELECTED_FILES = readonly;
-				GENERATE_INFOPLIST_FILE = YES;
-				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
-				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
-				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
-				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
-				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
-				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
+				ENABLE_USER_SELECTED_FILES = readwrite;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					/opt/homebrew/include,
+					"/opt/homebrew/opt/libtorrent-rasterbar/include",
+					/opt/homebrew/opt/boost/include,
+				);
+				INFOPLIST_FILE = QBTSwift/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"/opt/homebrew/opt/libtorrent-rasterbar/lib",
+				);
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
 				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ltorrent-rasterbar",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.pangjiaxin.QBTSwift;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
-				SDKROOT = auto;
+				RUNTIME_EXCEPTION_DISABLE_LIBRARY_VALIDATION = YES;
+				SDKROOT = macosx;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "QBTSwift/TorrentEngine/Libtorrent/QBTSwift-Bridging-Header.h";
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
-				XROS_DEPLOYMENT_TARGET = 26.5;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
 		};
-		17B428382FA20E9A00714777 /* Release */ = {
+		17B428382FA20E9A00714777 /* Release configuration for PBXNativeTarget "QBTSwift" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = QBTSwiftIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = WAF7349DD7;
 				ENABLE_APP_SANDBOX = YES;
+				ENABLE_FILE_ACCESS_DOWNLOADS_FOLDER = readwrite;
 				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
 				ENABLE_PREVIEWS = YES;
-				ENABLE_USER_SELECTED_FILES = readonly;
-				GENERATE_INFOPLIST_FILE = YES;
-				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
-				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
-				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
-				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
-				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
-				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
+				ENABLE_USER_SELECTED_FILES = readwrite;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					/opt/homebrew/include,
+					"/opt/homebrew/opt/libtorrent-rasterbar/include",
+					/opt/homebrew/opt/boost/include,
+				);
+				INFOPLIST_FILE = QBTSwift/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"/opt/homebrew/opt/libtorrent-rasterbar/lib",
+				);
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
 				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ltorrent-rasterbar",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.pangjiaxin.QBTSwift;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
-				SDKROOT = auto;
+				RUNTIME_EXCEPTION_DISABLE_LIBRARY_VALIDATION = YES;
+				SDKROOT = macosx;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "QBTSwift/TorrentEngine/Libtorrent/QBTSwift-Bridging-Header.h";
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
-				XROS_DEPLOYMENT_TARGET = 26.5;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
 		};
-		17B4283A2FA20E9A00714777 /* Debug */ = {
+		17B4283A2FA20E9A00714777 /* Debug configuration for PBXNativeTarget "QBTSwiftTests" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
@@ -481,25 +419,22 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = WAF7349DD7;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pangjiaxin.QBTSwiftTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = auto;
+				SDKROOT = macosx;
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
+				SWIFT_VERSION = 6.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/QBTSwift.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/QBTSwift";
-				XROS_DEPLOYMENT_TARGET = 26.5;
 			};
 			name = Debug;
 		};
-		17B4283B2FA20E9A00714777 /* Release */ = {
+		17B4283B2FA20E9A00714777 /* Release configuration for PBXNativeTarget "QBTSwiftTests" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
@@ -507,71 +442,18 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = WAF7349DD7;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pangjiaxin.QBTSwiftTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = auto;
+				SDKROOT = macosx;
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
+				SWIFT_VERSION = 6.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/QBTSwift.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/QBTSwift";
-				XROS_DEPLOYMENT_TARGET = 26.5;
-			};
-			name = Release;
-		};
-		17B4283D2FA20E9A00714777 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = WAF7349DD7;
-				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
-				MACOSX_DEPLOYMENT_TARGET = 26.5;
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.pangjiaxin.QBTSwiftUITests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = auto;
-				STRING_CATALOG_GENERATE_SYMBOLS = NO;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
-				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
-				TEST_TARGET_NAME = QBTSwift;
-				XROS_DEPLOYMENT_TARGET = 26.5;
-			};
-			name = Debug;
-		};
-		17B4283E2FA20E9A00714777 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = WAF7349DD7;
-				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
-				MACOSX_DEPLOYMENT_TARGET = 26.5;
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.pangjiaxin.QBTSwiftUITests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = auto;
-				STRING_CATALOG_GENERATE_SYMBOLS = NO;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
-				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
-				TEST_TARGET_NAME = QBTSwift;
-				XROS_DEPLOYMENT_TARGET = 26.5;
 			};
 			name = Release;
 		};
@@ -581,37 +463,25 @@
 		17B4280E2FA20E9900714777 /* Build configuration list for PBXProject "QBTSwift" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				17B428342FA20E9A00714777 /* Debug */,
-				17B428352FA20E9A00714777 /* Release */,
+				17B428342FA20E9A00714777 /* Debug configuration for PBXProject "QBTSwift" */,
+				17B428352FA20E9A00714777 /* Release configuration for PBXProject "QBTSwift" */,
 			);
-			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 		17B428362FA20E9A00714777 /* Build configuration list for PBXNativeTarget "QBTSwift" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				17B428372FA20E9A00714777 /* Debug */,
-				17B428382FA20E9A00714777 /* Release */,
+				17B428372FA20E9A00714777 /* Debug configuration for PBXNativeTarget "QBTSwift" */,
+				17B428382FA20E9A00714777 /* Release configuration for PBXNativeTarget "QBTSwift" */,
 			);
-			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 		17B428392FA20E9A00714777 /* Build configuration list for PBXNativeTarget "QBTSwiftTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				17B4283A2FA20E9A00714777 /* Debug */,
-				17B4283B2FA20E9A00714777 /* Release */,
+				17B4283A2FA20E9A00714777 /* Debug configuration for PBXNativeTarget "QBTSwiftTests" */,
+				17B4283B2FA20E9A00714777 /* Release configuration for PBXNativeTarget "QBTSwiftTests" */,
 			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		17B4283C2FA20E9A00714777 /* Build configuration list for PBXNativeTarget "QBTSwiftUITests" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				17B4283D2FA20E9A00714777 /* Debug */,
-				17B4283E2FA20E9A00714777 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */

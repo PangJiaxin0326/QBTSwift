@@ -1,0 +1,9 @@
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+AGENTS.md
+PLAN.md
+.codex
+.DS_Store 
+*.xcresult
