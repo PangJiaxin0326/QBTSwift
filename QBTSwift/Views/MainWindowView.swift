@@ -9,10 +9,6 @@ struct MainWindowView: View {
             switch viewModel.selectedSection {
             case .transfers:
                 transfersView
-            case .rss:
-                RSSView(viewModel: viewModel.rssViewModel)
-            case .search:
-                SearchView(viewModel: viewModel.searchViewModel)
             case .logsAndStatistics:
                 LogsAndStatisticsView(
                     viewModel: viewModel.logsAndStatisticsViewModel,
@@ -88,8 +84,16 @@ struct MainWindowView: View {
                             sortOrder: $viewModel.sortOrder,
                             visibleColumns: viewModel.visibleTransferColumns
                         )
-                        .contextMenu {
+                        .contextMenu(forSelectionType: TorrentID.self) { _ in
                             transferContextMenu
+                        } primaryAction: { torrentIDs in
+                            guard let id = torrentIDs.first else {
+                                return
+                            }
+
+                            Task {
+                                await viewModel.toggleStartPauseFromRowDoubleClick(id)
+                            }
                         }
                         .frame(minHeight: 220)
 
@@ -97,7 +101,14 @@ struct MainWindowView: View {
                             .frame(minHeight: 220, idealHeight: 260)
                     }
                 } else {
-                    EmptyTorrentLibraryView()
+                    EmptyTorrentLibraryView(
+                        onAddFile: {
+                            viewModel.presentTorrentFileImporter()
+                        },
+                        onAddLink: {
+                            viewModel.presentAddLinkSheet()
+                        }
+                    )
                 }
 
                 StatusBarView(
@@ -121,7 +132,7 @@ struct MainWindowView: View {
                 }
             }
             .pickerStyle(.segmented)
-            .frame(width: 420)
+            .frame(width: 260)
         }
     }
 
@@ -175,12 +186,6 @@ struct MainWindowView: View {
         AppNavigationActions(
             showTransfers: {
                 viewModel.showTransfers()
-            },
-            showRSS: {
-                viewModel.showRSS()
-            },
-            showSearch: {
-                viewModel.showSearch()
             },
             showLogsAndStatistics: {
                 viewModel.showLogsAndStatistics()

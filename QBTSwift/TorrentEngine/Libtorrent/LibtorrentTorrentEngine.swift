@@ -7,13 +7,15 @@ protocol LibtorrentDownloading: Sendable {
         timeout: TimeInterval,
         metadataOnly: Bool,
         startImmediately: Bool,
+        resumeData: Data?,
         peer: String?
     ) throws -> [LibtorrentDownloadEvent]
     func downloadTorrentFile(
         _ torrentFile: URL,
         savePath: URL,
         timeout: TimeInterval,
-        startImmediately: Bool
+        startImmediately: Bool,
+        resumeData: Data?
     ) throws -> [LibtorrentDownloadEvent]
     func activeTorrentStatuses() throws -> [LibtorrentDownloadEvent]
     func startTorrent(infoHash: String) throws -> [LibtorrentDownloadEvent]
@@ -54,6 +56,7 @@ actor LibtorrentTorrentEngine: TorrentEngineServicing, TorrentSessionSettingsApp
                     timeout: 120,
                     metadataOnly: false,
                     startImmediately: request.startImmediately,
+                    resumeData: request.resumeData,
                     peer: nil
                 )
             }.value
@@ -82,7 +85,8 @@ actor LibtorrentTorrentEngine: TorrentEngineServicing, TorrentSessionSettingsApp
                     request.fileURL,
                     savePath: request.saveDirectory,
                     timeout: 120,
-                    startImmediately: request.startImmediately
+                    startImmediately: request.startImmediately,
+                    resumeData: request.resumeData
                 )
             }.value
         } catch {
@@ -448,6 +452,7 @@ actor LibtorrentTorrentEngine: TorrentEngineServicing, TorrentSessionSettingsApp
         if preservingMissingWorkflowState, mergedSnapshot.shareRules == .defaults {
             mergedSnapshot.shareRules = secondary.shareRules
         }
+        mergedSnapshot.resumeData = mergedSnapshot.resumeData ?? secondary.resumeData
         return mergedSnapshot
     }
 }
@@ -494,14 +499,18 @@ enum LibtorrentEventMapper {
             return nil
         }
 
-        let sizeBytes = max(event.totalWanted ?? 0, event.totalDone ?? 0)
+        let eventSizeBytes = max(event.totalWanted ?? 0, event.totalDone ?? 0)
         let mappedProgress = normalizedProgress(event.progress ?? progressFromBytes(totalDone: event.totalDone, totalWanted: event.totalWanted))
         let isComplete = isCompletedTransfer(event, progress: mappedProgress)
         let downloadRate = isComplete || event.isPaused == true ? 0 : Int64(event.downloadRate ?? 0)
         let uploadRate = isComplete || event.isPaused == true ? 0 : Int64(event.uploadRate ?? 0)
         let progress = isComplete ? 1 : mappedProgress
         let eta = isComplete ? nil : eta(totalDone: event.totalDone, totalWanted: event.totalWanted, downloadRate: downloadRate)
-        let files = fileSnapshots(from: event, fallbackName: name, sizeBytes: sizeBytes, progress: progress)
+        let files = fileSnapshots(from: event, fallbackName: name, sizeBytes: eventSizeBytes, progress: progress)
+        let fileSizeBytes = files.reduce(Int64(0)) { total, file in
+            total + max(0, file.sizeBytes)
+        }
+        let sizeBytes = max(eventSizeBytes, fileSizeBytes)
 
         return TorrentSnapshot(
             id: torrentID(from: identifier),
@@ -521,7 +530,8 @@ enum LibtorrentEventMapper {
             peers: peerSnapshots(from: [event]),
             pieceAvailability: pieceAvailability(from: event, sizeBytes: sizeBytes, progress: progress),
             limits: limits(from: event),
-            queue: queue(from: event)
+            queue: queue(from: event),
+            resumeData: event.resumeData
         )
     }
 

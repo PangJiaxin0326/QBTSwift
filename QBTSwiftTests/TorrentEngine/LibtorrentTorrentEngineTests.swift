@@ -30,6 +30,30 @@ struct LibtorrentTorrentEngineTests {
         #expect(snapshot.eta == nil)
     }
 
+    @Test func mapperPreservesFastResumeData() throws {
+        let resumeData = Data("fast-resume".utf8)
+        let snapshot = try #require(LibtorrentEventMapper.snapshot(
+            from: LibtorrentDownloadEvent(
+                event: .status,
+                name: "Resumable",
+                progress: 0.25,
+                downloadRate: 1_024,
+                uploadRate: 0,
+                totalDone: 250,
+                totalWanted: 1_000,
+                state: "downloading",
+                isSeed: false,
+                isPaused: false,
+                hasMetadata: true,
+                infoHash: "fefefefefefefefefefefefefefefefefefefefe",
+                resumeData: resumeData
+            ),
+            fallback: nil
+        ))
+
+        #expect(snapshot.resumeData == resumeData)
+    }
+
     @Test func mapperStopsCompletedSeedTraffic() throws {
         let uploading = try #require(LibtorrentEventMapper.snapshot(
             from: LibtorrentDownloadEvent(
@@ -158,6 +182,7 @@ struct LibtorrentTorrentEngineTests {
     @Test func actorPassesStartPausedTorrentFileRequestToDownloader() async throws {
         let torrentFile = URL(fileURLWithPath: "/tmp/Paused File.torrent")
         let savePath = URL(fileURLWithPath: "/tmp/QBTSwiftPausedTorrentFile", isDirectory: true)
+        let resumeData = Data("paused-file-resume".utf8)
         let downloader = RecordingStartModeLibtorrentDownloader(fileEvents: [
             LibtorrentDownloadEvent(
                 event: .paused,
@@ -181,17 +206,20 @@ struct LibtorrentTorrentEngineTests {
             AddTorrentFileEngineRequest(
                 fileURL: torrentFile,
                 saveDirectory: savePath,
-                startImmediately: false
+                startImmediately: false,
+                resumeData: resumeData
             )
         )
 
         #expect(snapshot.state == .stoppedDownloading)
         #expect(downloader.recordedFileRequest?.startImmediately == false)
+        #expect(downloader.recordedFileRequest?.resumeData == resumeData)
     }
 
     @Test func actorPassesStartPausedMagnetRequestToDownloader() async throws {
         let savePath = URL(fileURLWithPath: "/tmp/QBTSwiftPausedMagnet", isDirectory: true)
         let magnetURI = "magnet:?xt=urn:btih:abababababababababababababababababababab&dn=Paused%20Magnet"
+        let resumeData = Data("paused-magnet-resume".utf8)
         let downloader = RecordingStartModeLibtorrentDownloader()
         let engine = LibtorrentTorrentEngine(downloader: downloader)
 
@@ -199,12 +227,14 @@ struct LibtorrentTorrentEngineTests {
             AddMagnetRequest(
                 magnetURI: magnetURI,
                 saveDirectory: savePath,
-                startImmediately: false
+                startImmediately: false,
+                resumeData: resumeData
             )
         )
 
         #expect(snapshot.state == .stoppedDownloading)
         #expect(downloader.recordedMagnetRequest?.startImmediately == false)
+        #expect(downloader.recordedMagnetRequest?.resumeData == resumeData)
     }
 
     @Test func actorNormalizesDuplicateTorrentFileBridgeErrors() async {
@@ -865,6 +895,7 @@ private struct RecordingLibtorrentDownloader: LibtorrentDownloading {
         timeout: TimeInterval,
         metadataOnly: Bool,
         startImmediately: Bool,
+        resumeData: Data?,
         peer: String?
     ) throws -> [LibtorrentDownloadEvent] {
         magnetEvents
@@ -874,7 +905,8 @@ private struct RecordingLibtorrentDownloader: LibtorrentDownloading {
         _ torrentFile: URL,
         savePath: URL,
         timeout: TimeInterval,
-        startImmediately: Bool
+        startImmediately: Bool,
+        resumeData: Data?
     ) throws -> [LibtorrentDownloadEvent] {
         fileEvents
     }
@@ -942,6 +974,7 @@ private final class RecordingSessionSettingsLibtorrentDownloader: LibtorrentDown
         timeout: TimeInterval,
         metadataOnly: Bool,
         startImmediately: Bool,
+        resumeData: Data?,
         peer: String?
     ) throws -> [LibtorrentDownloadEvent] {
         return []
@@ -951,7 +984,8 @@ private final class RecordingSessionSettingsLibtorrentDownloader: LibtorrentDown
         _ torrentFile: URL,
         savePath: URL,
         timeout: TimeInterval,
-        startImmediately: Bool
+        startImmediately: Bool,
+        resumeData: Data?
     ) throws -> [LibtorrentDownloadEvent] {
         []
     }
@@ -1019,6 +1053,7 @@ private final class RecordingStartModeLibtorrentDownloader: LibtorrentDownloadin
         var timeout: TimeInterval
         var metadataOnly: Bool
         var startImmediately: Bool
+        var resumeData: Data?
         var peer: String?
     }
 
@@ -1027,6 +1062,7 @@ private final class RecordingStartModeLibtorrentDownloader: LibtorrentDownloadin
         var savePath: URL
         var timeout: TimeInterval
         var startImmediately: Bool
+        var resumeData: Data?
     }
 
     private let fileEvents: [LibtorrentDownloadEvent]
@@ -1061,6 +1097,7 @@ private final class RecordingStartModeLibtorrentDownloader: LibtorrentDownloadin
         timeout: TimeInterval,
         metadataOnly: Bool,
         startImmediately: Bool,
+        resumeData: Data?,
         peer: String?
     ) throws -> [LibtorrentDownloadEvent] {
         lock.lock()
@@ -1070,6 +1107,7 @@ private final class RecordingStartModeLibtorrentDownloader: LibtorrentDownloadin
             timeout: timeout,
             metadataOnly: metadataOnly,
             startImmediately: startImmediately,
+            resumeData: resumeData,
             peer: peer
         )
         lock.unlock()
@@ -1081,14 +1119,16 @@ private final class RecordingStartModeLibtorrentDownloader: LibtorrentDownloadin
         _ torrentFile: URL,
         savePath: URL,
         timeout: TimeInterval,
-        startImmediately: Bool
+        startImmediately: Bool,
+        resumeData: Data?
     ) throws -> [LibtorrentDownloadEvent] {
         lock.lock()
         _recordedFileRequest = FileRequest(
             torrentFile: torrentFile,
             savePath: savePath,
             timeout: timeout,
-            startImmediately: startImmediately
+            startImmediately: startImmediately,
+            resumeData: resumeData
         )
         lock.unlock()
 
@@ -1152,6 +1192,7 @@ private final class DelayedStartLibtorrentDownloader: LibtorrentDownloading, @un
         timeout: TimeInterval,
         metadataOnly: Bool,
         startImmediately: Bool,
+        resumeData: Data?,
         peer: String?
     ) throws -> [LibtorrentDownloadEvent] {
         []
@@ -1161,7 +1202,8 @@ private final class DelayedStartLibtorrentDownloader: LibtorrentDownloading, @un
         _ torrentFile: URL,
         savePath: URL,
         timeout: TimeInterval,
-        startImmediately: Bool
+        startImmediately: Bool,
+        resumeData: Data?
     ) throws -> [LibtorrentDownloadEvent] {
         fileEvents
     }

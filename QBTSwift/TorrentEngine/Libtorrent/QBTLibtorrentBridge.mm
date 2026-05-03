@@ -10,12 +10,14 @@
 #include <libtorrent/hex.hpp>
 #include <libtorrent/magnet_uri.hpp>
 #include <libtorrent/peer_class_type_filter.hpp>
+#include <libtorrent/read_resume_data.hpp>
 #include <libtorrent/session.hpp>
 #include <libtorrent/settings_pack.hpp>
 #include <libtorrent/socket.hpp>
 #include <libtorrent/torrent_handle.hpp>
 #include <libtorrent/torrent_info.hpp>
 #include <libtorrent/torrent_status.hpp>
+#include <libtorrent/write_resume_data.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -133,6 +135,9 @@ lt::torrent_status CurrentStatus(lt::torrent_handle const& handle) {
     );
 }
 
+void AttachResumeData(NSMutableDictionary<NSString *, id> *payload,
+                      lt::torrent_handle const& handle);
+
 NSMutableDictionary<NSString *, id> *StatusPayload(lt::torrent_status const& status) {
     BOOL isPaused = static_cast<bool>(status.flags & lt::torrent_flags::paused);
     BOOL isAutoManaged = static_cast<bool>(status.flags & lt::torrent_flags::auto_managed);
@@ -225,6 +230,7 @@ NSMutableDictionary<NSString *, id> *StatusPayload(lt::torrent_handle const& han
     payload[@"download_limit"] = @(handle.download_limit());
     payload[@"upload_limit"] = @(handle.upload_limit());
     payload[@"max_connections"] = @(handle.max_connections());
+    AttachResumeData(payload, handle);
     return payload;
 }
 
@@ -499,6 +505,60 @@ NSString *NormalizedInfoHash(NSString *infoHash) {
     return normalized;
 }
 
+std::optional<lt::add_torrent_params> AddTorrentParametersFromResumeData(NSData *resumeData) {
+    if (resumeData == nil || resumeData.length == 0) {
+        return std::nullopt;
+    }
+
+    lt::error_code resumeError;
+    char const *bytes = static_cast<char const *>(resumeData.bytes);
+    lt::add_torrent_params parameters = lt::read_resume_data(
+        lt::span<char const>(bytes, resumeData.length),
+        resumeError
+    );
+    if (resumeError) {
+        return std::nullopt;
+    }
+
+    return parameters;
+}
+
+void ApplyStartState(lt::add_torrent_params& parameters, BOOL startImmediately) {
+    if (startImmediately) {
+        MarkTorrentReadyToStart(parameters, false);
+    } else {
+        parameters.flags |= lt::torrent_flags::paused;
+        parameters.flags &= ~lt::torrent_flags::auto_managed;
+    }
+}
+
+NSString *EncodedResumeData(lt::torrent_handle const& handle) {
+    if (!handle.is_valid()) {
+        return nil;
+    }
+
+    try {
+        lt::add_torrent_params parameters = handle.get_resume_data(lt::torrent_handle::save_info_dict);
+        std::vector<char> bytes = lt::write_resume_data_buf(parameters);
+        if (bytes.empty()) {
+            return nil;
+        }
+
+        NSData *data = [NSData dataWithBytes:bytes.data() length:bytes.size()];
+        return [data base64EncodedStringWithOptions:0];
+    } catch (...) {
+        return nil;
+    }
+}
+
+void AttachResumeData(NSMutableDictionary<NSString *, id> *payload,
+                      lt::torrent_handle const& handle) {
+    NSString *resumeData = EncodedResumeData(handle);
+    if (resumeData.length > 0) {
+        payload[@"resume_data"] = resumeData;
+    }
+}
+
 std::vector<lt::torrent_handle>::iterator FindHandle(SharedDownloadSession& shared, NSString *infoHash) {
     std::string wanted = StdStringFromNSString(NormalizedInfoHash(infoHash));
     return std::find_if(shared.handles.begin(), shared.handles.end(), [&](lt::torrent_handle const& candidate) {
@@ -668,6 +728,7 @@ bool AppendLibtorrentAlert(NSMutableArray<NSDictionary<NSString *, id> *> *event
 
 NSArray<NSDictionary<NSString *, id> *> *DownloadMagnetNative(NSString *magnet,
                                                               NSURL *savePath,
+                                                              NSData *resumeData,
                                                               NSTimeInterval timeout,
                                                               BOOL metadataOnly,
                                                               BOOL startImmediately,
@@ -678,20 +739,20 @@ NSArray<NSDictionary<NSString *, id> *> *DownloadMagnetNative(NSString *magnet,
         return nil;
     }
 
-    lt::error_code parseError;
-    lt::add_torrent_params parameters = lt::parse_magnet_uri(StdStringFromNSString(magnet), parseError);
-    if (parseError) {
-        AssignError(error, QBTLibtorrentBridgeErrorInvalidMagnet, StringFromStdString(parseError.message()));
-        return nil;
+    lt::add_torrent_params parameters;
+    if (auto resumedParameters = AddTorrentParametersFromResumeData(resumeData)) {
+        parameters = std::move(*resumedParameters);
+    } else {
+        lt::error_code parseError;
+        parameters = lt::parse_magnet_uri(StdStringFromNSString(magnet), parseError);
+        if (parseError) {
+            AssignError(error, QBTLibtorrentBridgeErrorInvalidMagnet, StringFromStdString(parseError.message()));
+            return nil;
+        }
     }
 
     parameters.save_path = [savePath.path fileSystemRepresentation];
-    if (startImmediately) {
-        MarkTorrentReadyToStart(parameters, false);
-    } else {
-        parameters.flags |= lt::torrent_flags::paused;
-        parameters.flags &= ~lt::torrent_flags::auto_managed;
-    }
+    ApplyStartState(parameters, startImmediately);
 
     SharedDownloadSession& shared = DownloadSession();
     lt::torrent_handle handle;
@@ -802,6 +863,7 @@ NSArray<NSDictionary<NSString *, id> *> *DownloadMagnetNative(NSString *magnet,
 
 NSArray<NSDictionary<NSString *, id> *> *DownloadTorrentFileNative(NSURL *torrentFile,
                                                                    NSURL *savePath,
+                                                                   NSData *resumeData,
                                                                    NSTimeInterval timeout,
                                                                    BOOL startImmediately,
                                                                    NSError **error) {
@@ -823,14 +885,16 @@ NSArray<NSDictionary<NSString *, id> *> *DownloadTorrentFileNative(NSURL *torren
     }
 
     lt::add_torrent_params parameters;
-    parameters.ti = torrentInfo;
-    parameters.save_path = [savePath.path fileSystemRepresentation];
-    if (startImmediately) {
-        MarkTorrentReadyToStart(parameters, false);
+    if (auto resumedParameters = AddTorrentParametersFromResumeData(resumeData)) {
+        parameters = std::move(*resumedParameters);
+        if (!parameters.ti) {
+            parameters.ti = torrentInfo;
+        }
     } else {
-        parameters.flags |= lt::torrent_flags::paused;
-        parameters.flags &= ~lt::torrent_flags::auto_managed;
+        parameters.ti = torrentInfo;
     }
+    parameters.save_path = [savePath.path fileSystemRepresentation];
+    ApplyStartState(parameters, startImmediately);
 
     SharedDownloadSession& shared = DownloadSession();
     std::unique_lock<std::mutex> lock(shared.mutex);
@@ -1370,13 +1434,14 @@ NSArray<NSDictionary<NSString *, id> *> *RunSelfTestNative(NSURL *root, NSTimeIn
 
 - (NSArray<NSDictionary<NSString *, id> *> *)downloadMagnet:(NSString *)magnet
                                                     savePath:(NSURL *)savePath
+                                                  resumeData:(NSData *)resumeData
                                                      timeout:(NSTimeInterval)timeout
                                                 metadataOnly:(BOOL)metadataOnly
                                             startImmediately:(BOOL)startImmediately
                                                         peer:(NSString *)peer
                                                        error:(NSError **)error {
     try {
-        return DownloadMagnetNative(magnet, savePath, timeout, metadataOnly, startImmediately, peer, error);
+        return DownloadMagnetNative(magnet, savePath, resumeData, timeout, metadataOnly, startImmediately, peer, error);
     } catch (std::exception const& exception) {
         AssignError(error, QBTLibtorrentBridgeErrorUnexpected, StringFromStdString(exception.what()));
         return nil;
@@ -1385,11 +1450,12 @@ NSArray<NSDictionary<NSString *, id> *> *RunSelfTestNative(NSURL *root, NSTimeIn
 
 - (NSArray<NSDictionary<NSString *, id> *> *)downloadTorrentFile:(NSURL *)torrentFile
                                                         savePath:(NSURL *)savePath
+                                                      resumeData:(NSData *)resumeData
                                                          timeout:(NSTimeInterval)timeout
                                                 startImmediately:(BOOL)startImmediately
                                                            error:(NSError **)error {
     try {
-        return DownloadTorrentFileNative(torrentFile, savePath, timeout, startImmediately, error);
+        return DownloadTorrentFileNative(torrentFile, savePath, resumeData, timeout, startImmediately, error);
     } catch (std::exception const& exception) {
         AssignError(error, QBTLibtorrentBridgeErrorUnexpected, StringFromStdString(exception.what()));
         return nil;

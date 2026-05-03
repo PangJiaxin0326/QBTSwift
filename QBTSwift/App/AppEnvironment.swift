@@ -7,10 +7,6 @@ struct AppEnvironment {
     let torrentEngine: any TorrentEngineServicing
     let networkDownloader: any NetworkDownloading
     let watchedFolderService: WatchedTorrentFolderService
-    let rssRepository: RSSRepository
-    let rssRefreshService: any RSSFeedRefreshing
-    let searchService: SearchService
-    let searchRepository: SearchRepository
     let preferencesRepository: PreferencesRepository
     let logService: AppLogService
     let statisticsService: SessionStatisticsService
@@ -26,10 +22,6 @@ struct AppEnvironment {
             torrentEngine: torrentEngine,
             networkDownloader: NetworkDownloadService(),
             watchedFolderService: WatchedTorrentFolderService(),
-            rssRepository: RSSRepository(userDefaults: .standard),
-            rssRefreshService: RSSFeedRefreshService(downloader: NetworkDownloadService()),
-            searchService: .defaultLive(policy: .current),
-            searchRepository: SearchRepository(userDefaults: .standard),
             preferencesRepository: PreferencesRepository(userDefaults: .standard),
             logService: AppLogService(),
             statisticsService: SessionStatisticsService(),
@@ -45,10 +37,6 @@ struct AppEnvironment {
         torrentEngine: FakeTorrentEngine(),
         networkDownloader: NetworkDownloadService(),
         watchedFolderService: WatchedTorrentFolderService(),
-        rssRepository: RSSRepository(),
-        rssRefreshService: RSSFeedRefreshService(downloader: NetworkDownloadService()),
-        searchService: .defaultLive(policy: .current),
-        searchRepository: SearchRepository(),
         preferencesRepository: PreferencesRepository(),
         logService: AppLogService(),
         statisticsService: SessionStatisticsService(),
@@ -63,10 +51,6 @@ struct AppEnvironment {
             torrentEngine: torrentEngine,
             networkDownloader: networkDownloader,
             watchedFolderService: watchedFolderService,
-            rssRepository: rssRepository,
-            rssRefreshService: rssRefreshService,
-            searchService: searchService,
-            searchRepository: searchRepository,
             downloadRecordStore: downloadRecordStore,
             downloadsDirectoryProvider: AppDirectories.defaultDownloadsDirectory,
             preferencesRepository: preferencesRepository,

@@ -1768,7 +1768,10 @@ struct MainWindowViewModelTests {
             sizeBytes: 1_000,
             savePath: "/Restored/Downloads"
         )
-        try store.upsert(persisted, magnetURI: magnetURI, savePath: "/Restored/Downloads")
+        let resumeData = Data("restored-resume".utf8)
+        var persistedWithResumeData = persisted
+        persistedWithResumeData.resumeData = resumeData
+        try store.upsert(persistedWithResumeData, magnetURI: magnetURI, savePath: "/Restored/Downloads")
         let engine = RecordingMainWindowTorrentEngine()
         let viewModel = MainWindowViewModel(
             torrentListService: InMemoryTorrentListService(snapshots: []),
@@ -1785,6 +1788,7 @@ struct MainWindowViewModelTests {
         #expect(request.saveDirectory.path == "/Restored/Downloads")
         #expect(request.displayName == "Restored")
         #expect(request.startImmediately == false)
+        #expect(request.resumeData == resumeData)
         #expect(viewModel.canStartSelectedTorrent)
 
         await viewModel.startSelectedTorrent()
@@ -1841,6 +1845,87 @@ struct MainWindowViewModelTests {
 
         let requests = await engine.recordedRemovalRequests()
         #expect(requests.isEmpty)
+    }
+
+    @Test func removePersistedTorrentDeletingFilesRemovesDownloadedFileURLs() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let saveDirectory = root.appending(path: "Downloads", directoryHint: .isDirectory)
+        let albumDirectory = saveDirectory.appending(path: "Album", directoryHint: .isDirectory)
+        let downloadedFile = albumDirectory.appending(path: "track.flac")
+        try FileManager.default.createDirectory(at: albumDirectory, withIntermediateDirectories: true)
+        try Data("audio".utf8).write(to: downloadedFile)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let context = try makeContext()
+        let store = DownloadRecordStore(modelContext: context)
+        let finished = TorrentSnapshot(
+            id: TorrentID(rawValue: "btih:1212121212121212121212121212121212121212"),
+            name: "Finished Album",
+            progress: 1,
+            state: .stoppedUploading,
+            sizeBytes: 5,
+            downloadRateBytesPerSecond: 0,
+            uploadRateBytesPerSecond: 0,
+            ratio: 0,
+            eta: nil,
+            savePath: saveDirectory.path,
+            category: "",
+            tags: [],
+            trackers: [],
+            files: [
+                TorrentFileSnapshot(
+                    path: "Album/track.flac",
+                    sizeBytes: 5,
+                    progress: 1,
+                    priority: .normal
+                )
+            ]
+        )
+        try store.upsert(finished, magnetURI: nil, savePath: saveDirectory.path)
+
+        let viewModel = MainWindowViewModel(
+            torrentListService: InMemoryTorrentListService(snapshots: []),
+            torrentEngine: RecordingMainWindowTorrentEngine(),
+            downloadRecordStore: store
+        )
+        viewModel.selectedTorrentID = finished.id
+
+        await viewModel.removeSelectedTorrent(deletingFiles: true)
+
+        #expect(FileManager.default.fileExists(atPath: downloadedFile.path) == false)
+        #expect(try store.fetchSnapshots().isEmpty)
+        #expect(viewModel.torrents.isEmpty)
+    }
+
+    @Test func rowDoubleClickSelectsAndTogglesStartPause() async throws {
+        let stopped = makeSnapshot(
+            id: "btih:3434343434343434343434343434343434343434",
+            name: "Stopped",
+            progress: 0.5,
+            state: .stoppedDownloading
+        )
+        let running = makeSnapshot(
+            id: "btih:5656565656565656565656565656565656565656",
+            name: "Running",
+            progress: 0.25,
+            state: .downloading
+        )
+        let engine = RecordingMainWindowTorrentEngine(
+            initialSnapshots: [stopped, running],
+            refreshedSnapshots: [stopped, running]
+        )
+        let viewModel = MainWindowViewModel(
+            torrentListService: InMemoryTorrentListService(snapshots: [stopped, running]),
+            torrentEngine: engine
+        )
+        try await viewModel.refreshActiveTorrentStatuses()
+
+        await viewModel.toggleStartPauseFromRowDoubleClick(stopped.id)
+        await viewModel.toggleStartPauseFromRowDoubleClick(running.id)
+
+        #expect(await engine.recordedStartRequests() == [stopped.id])
+        #expect(await engine.recordedStopRequests() == [running.id])
+        #expect(viewModel.selectedTorrentID == running.id)
     }
 
     @Test func removeFinishedTorrentFallsBackToLocalDeleteWhenEngineHandleIsMissing() async throws {
@@ -2001,62 +2086,6 @@ struct MainWindowViewModelTests {
 
         #expect(viewModel.isRemoveConfirmationPresented == false)
         #expect(viewModel.torrents.map(\.id) == [snapshots[0].id])
-    }
-
-    @Test func rssArticleAddUsesMainWindowTorrentWorkflowDefaults() async throws {
-        var preferences = AppPreferences.defaults(downloadsDirectory: URL(fileURLWithPath: "/Downloads", isDirectory: true))
-        preferences.downloads.defaultCategory = "RSS"
-        preferences.downloads.defaultTags = ["feed"]
-        preferences.downloads.startTransfersAfterAdding = false
-        let viewModel = MainWindowViewModel(
-            torrentListService: InMemoryTorrentListService(snapshots: []),
-            torrentEngine: FakeTorrentEngine(),
-            preferences: preferences
-        )
-        let article = RSSArticle(
-            title: "RSS Magnet",
-            link: URL(string: "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&dn=RSS%20Magnet"),
-            publishedAt: nil
-        )
-
-        try await viewModel.addRSSArticleToTransfers(article)
-
-        let added = try #require(viewModel.torrents.first)
-        #expect(added.name == "RSS Magnet")
-        #expect(added.savePath == "/Downloads")
-        #expect(added.category == "RSS")
-        #expect(added.tags == ["feed"])
-        #expect(added.state == .stoppedDownloading)
-        #expect(viewModel.selectedSection == .transfers)
-        #expect(viewModel.transferActionStatusMessage == "Added RSS article to transfers.")
-    }
-
-    @Test func rssAutoDownloadArticleAddUsesRuleSpecificOptions() async throws {
-        let viewModel = MainWindowViewModel(
-            torrentListService: InMemoryTorrentListService(snapshots: []),
-            torrentEngine: FakeTorrentEngine(),
-            preferences: AppPreferences.defaults(downloadsDirectory: URL(fileURLWithPath: "/Downloads", isDirectory: true))
-        )
-        let article = RSSArticle(
-            title: "RSS Rule Magnet",
-            link: URL(string: "magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb&dn=RSS%20Rule%20Magnet"),
-            publishedAt: nil
-        )
-        let options = RSSAutoDownloadAddOptions(
-            savePath: "/Downloads/Shows",
-            startImmediately: false,
-            category: "TV",
-            tags: ["auto", "rss"]
-        )
-
-        try await viewModel.addRSSArticleToTransfers(article, options: options)
-
-        let added = try #require(viewModel.torrents.first)
-        #expect(added.name == "RSS Rule Magnet")
-        #expect(added.savePath == "/Downloads/Shows")
-        #expect(added.category == "TV")
-        #expect(added.tags == ["auto", "rss"])
-        #expect(added.state == .stoppedDownloading)
     }
 
     private func makeContext() throws -> ModelContext {

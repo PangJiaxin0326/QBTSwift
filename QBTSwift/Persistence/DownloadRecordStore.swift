@@ -13,6 +13,8 @@ struct RestorableDownloadRecord: Equatable, Sendable {
     var snapshot: TorrentSnapshot
     var magnetURI: String?
     var savePath: String
+    var downloadedFiles: [DownloadedFileMetadata]
+    var resumeData: Data?
 }
 
 extension DownloadRecordStoring {
@@ -22,7 +24,13 @@ extension DownloadRecordStoring {
                 return nil
             }
 
-            return RestorableDownloadRecord(snapshot: snapshot, magnetURI: nil, savePath: savePath)
+            return RestorableDownloadRecord(
+                snapshot: snapshot,
+                magnetURI: nil,
+                savePath: savePath,
+                downloadedFiles: DownloadedFileMetadata.metadata(for: snapshot, savePath: savePath),
+                resumeData: snapshot.resumeData
+            )
         }
     }
 }

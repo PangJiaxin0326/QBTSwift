@@ -2,8 +2,6 @@ import SwiftUI
 
 struct AppNavigationActions {
     var showTransfers: () -> Void
-    var showRSS: () -> Void
-    var showSearch: () -> Void
     var showLogsAndStatistics: () -> Void
     var selectedSection: MainWindowSection
 }

@@ -85,6 +85,7 @@ struct LibtorrentDownloadEvent: Decodable, Equatable, Sendable {
     var uploadLimit: Int?
     var queuePosition: Int?
     var maximumConnections: Int?
+    var resumeData: Data?
 
     init(
         event: EventKind,
@@ -126,7 +127,8 @@ struct LibtorrentDownloadEvent: Decodable, Equatable, Sendable {
         downloadLimit: Int? = nil,
         uploadLimit: Int? = nil,
         queuePosition: Int? = nil,
-        maximumConnections: Int? = nil
+        maximumConnections: Int? = nil,
+        resumeData: Data? = nil
     ) {
         self.event = event
         self.name = name
@@ -168,6 +170,7 @@ struct LibtorrentDownloadEvent: Decodable, Equatable, Sendable {
         self.uploadLimit = uploadLimit
         self.queuePosition = queuePosition
         self.maximumConnections = maximumConnections
+        self.resumeData = resumeData
     }
 
     init(from decoder: Decoder) throws {
@@ -212,6 +215,11 @@ struct LibtorrentDownloadEvent: Decodable, Equatable, Sendable {
         uploadLimit = try container.decodeIfPresent(Int.self, forKey: .uploadLimit)
         queuePosition = try container.decodeIfPresent(Int.self, forKey: .queuePosition)
         maximumConnections = try container.decodeIfPresent(Int.self, forKey: .maximumConnections)
+        if let encodedResumeData = try container.decodeIfPresent(String.self, forKey: .resumeData) {
+            resumeData = Data(base64Encoded: encodedResumeData)
+        } else {
+            resumeData = nil
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -255,6 +263,7 @@ struct LibtorrentDownloadEvent: Decodable, Equatable, Sendable {
         case uploadLimit = "upload_limit"
         case queuePosition = "queue_position"
         case maximumConnections = "max_connections"
+        case resumeData = "resume_data"
     }
 }
 
@@ -348,6 +357,7 @@ struct LibtorrentDownloader: Sendable {
         timeout: TimeInterval = 120,
         metadataOnly: Bool = false,
         startImmediately: Bool = true,
+        resumeData: Data? = nil,
         peer: String? = nil
     ) throws -> [LibtorrentDownloadEvent] {
         let bridge = LibtorrentNativeBridge()
@@ -356,6 +366,7 @@ struct LibtorrentDownloader: Sendable {
             let payloads = try bridge.downloadMagnet(
                 magnet,
                 savePath: savePath,
+                resumeData: resumeData,
                 timeout: timeout,
                 metadataOnly: metadataOnly,
                 startImmediately: startImmediately,
@@ -373,7 +384,8 @@ struct LibtorrentDownloader: Sendable {
         _ torrentFile: URL,
         savePath: URL,
         timeout: TimeInterval = 120,
-        startImmediately: Bool = true
+        startImmediately: Bool = true,
+        resumeData: Data? = nil
     ) throws -> [LibtorrentDownloadEvent] {
         let bridge = LibtorrentNativeBridge()
 
@@ -381,6 +393,7 @@ struct LibtorrentDownloader: Sendable {
             let payloads = try bridge.downloadTorrentFile(
                 torrentFile,
                 savePath: savePath,
+                resumeData: resumeData,
                 timeout: timeout,
                 startImmediately: startImmediately
             )

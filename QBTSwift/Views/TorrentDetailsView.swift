@@ -114,32 +114,34 @@ private struct TorrentDetailsSpeedView: View {
         if samples.isEmpty {
             ContentUnavailableView("No Speed Samples", systemImage: "speedometer")
         } else {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 16) {
-                    SpeedLegendItem(
-                        title: "Down",
-                        value: TransferFormatters.rate(latestSample?.downloadRateBytesPerSecond ?? 0),
-                        color: .green
-                    )
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 16) {
+                        SpeedLegendItem(
+                            title: "Down",
+                            value: TransferFormatters.rate(latestSample?.downloadRateBytesPerSecond ?? 0),
+                            color: .green
+                        )
 
-                    SpeedLegendItem(
-                        title: "Up",
-                        value: TransferFormatters.rate(latestSample?.uploadRateBytesPerSecond ?? 0),
-                        color: .blue
-                    )
+                        SpeedLegendItem(
+                            title: "Up",
+                            value: TransferFormatters.rate(latestSample?.uploadRateBytesPerSecond ?? 0),
+                            color: .blue
+                        )
 
-                    Spacer()
+                        Spacer()
 
-                    Text("Peak \(TransferFormatters.rate(peakRateBytesPerSecond))")
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
+                        Text("Peak \(TransferFormatters.rate(peakRateBytesPerSecond))")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+
+                    TorrentSpeedGraph(samples: samples)
+                        .frame(height: 170)
                 }
-
-                TorrentSpeedGraph(samples: samples)
-                    .frame(minHeight: 170)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
 }

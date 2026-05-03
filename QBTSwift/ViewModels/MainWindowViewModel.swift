@@ -43,6 +43,7 @@ final class MainWindowViewModel {
     @ObservationIgnored private let externalOpenRouter = ExternalTorrentOpenRouter()
     @ObservationIgnored private var magnetURIsByTorrentID: [TorrentID: String] = [:]
     @ObservationIgnored private var savePathsByTorrentID: [TorrentID: String] = [:]
+    @ObservationIgnored private var downloadedFileMetadataByTorrentID: [TorrentID: [DownloadedFileMetadata]] = [:]
     @ObservationIgnored private var notifiedCompletedTorrentIDs = Set<TorrentID>()
     @ObservationIgnored private var persistedTorrentIDs = Set<TorrentID>()
     @ObservationIgnored private var engineActionableTorrentIDs = Set<TorrentID>()
@@ -100,8 +101,6 @@ final class MainWindowViewModel {
     private(set) var torrents: [TorrentSnapshot]
     private(set) var summary: SessionSummary
     private(set) var preferences: AppPreferences
-    let rssViewModel: RSSViewModel
-    let searchViewModel: SearchViewModel
     let logsAndStatisticsViewModel: LogsAndStatisticsViewModel
 
     init(
@@ -109,10 +108,6 @@ final class MainWindowViewModel {
         torrentEngine: any TorrentEngineServicing = UnimplementedTorrentEngine(),
         networkDownloader: any NetworkDownloading = NetworkDownloadService(),
         watchedFolderService: any WatchedTorrentFolderServicing = WatchedTorrentFolderService(),
-        rssRepository: RSSRepository = RSSRepository(),
-        rssRefreshService: any RSSFeedRefreshing = RSSFeedRefreshService(),
-        searchService: SearchService = .defaultLive(),
-        searchRepository: SearchRepository = SearchRepository(),
         downloadRecordStore: (any DownloadRecordStoring)? = nil,
         downloadsDirectoryProvider: @escaping @Sendable () throws -> URL = AppDirectories.defaultDownloadsDirectory,
         preferencesRepository: PreferencesRepository? = nil,
@@ -141,15 +136,6 @@ final class MainWindowViewModel {
         let defaultPreferences = preferences ?? AppPreferences.defaults(
             downloadsDirectory: (try? downloadsDirectoryProvider()) ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
         )
-        self.rssViewModel = RSSViewModel(
-            repository: rssRepository,
-            refreshService: rssRefreshService,
-            defaultAutoDownloadAddOptions: RSSAutoDownloadAddOptions(downloadPreferences: defaultPreferences.downloads)
-        )
-        self.searchViewModel = SearchViewModel(
-            service: searchService,
-            repository: searchRepository
-        )
         self.logsAndStatisticsViewModel = LogsAndStatisticsViewModel(
             logService: logService,
             statisticsService: statisticsService
@@ -168,31 +154,6 @@ final class MainWindowViewModel {
         recordSpeedSample(summary: summary)
         appendLog("Main window initialized.", level: .info, subsystem: "App")
         resetPendingAddOptionsFromPreferences()
-        rssViewModel.setProxyConfigurationProvider { [weak self] in
-            self?.preferences.network.proxyConfiguration(for: .rss)
-        }
-
-        rssViewModel.onAddArticleToTransfers = { [weak self] article in
-            guard let self else {
-                throw RSSViewModelError.addUnavailable
-            }
-
-            try await self.addRSSArticleToTransfers(article)
-        }
-        rssViewModel.onAutoDownloadArticleToTransfers = { [weak self] article, options in
-            guard let self else {
-                throw RSSViewModelError.addUnavailable
-            }
-
-            try await self.addRSSArticleToTransfers(article, options: options)
-        }
-        searchViewModel.onAddResultToTransfers = { [weak self] result, downloadSource in
-            guard let self else {
-                throw RSSViewModelError.addUnavailable
-            }
-
-            try await self.addSearchResultToTransfers(result, downloadSource: downloadSource)
-        }
     }
 
     deinit {
@@ -325,14 +286,6 @@ final class MainWindowViewModel {
         selectedSection = .transfers
     }
 
-    func showRSS() {
-        selectedSection = .rss
-    }
-
-    func showSearch() {
-        selectedSection = .search
-    }
-
     func showLogsAndStatistics() {
         selectedSection = .logsAndStatistics
     }
@@ -364,7 +317,6 @@ final class MainWindowViewModel {
     ) -> Task<Bool, Never>? {
         let generation = nextSessionSettingsApplyGeneration()
         self.preferences = preferences
-        rssViewModel.defaultAutoDownloadAddOptions = RSSAutoDownloadAddOptions(downloadPreferences: preferences.downloads)
         if isAddLinkSheetPresented == false && isTorrentFileImporterPresented == false {
             resetPendingAddOptionsFromPreferences()
         }
@@ -583,7 +535,8 @@ final class MainWindowViewModel {
                         displayName: record.snapshot.name,
                         category: record.snapshot.category,
                         tags: record.snapshot.tags,
-                        startImmediately: Self.shouldStartRestoredTorrent(record.snapshot)
+                        startImmediately: Self.shouldStartRestoredTorrent(record.snapshot),
+                        resumeData: record.resumeData
                     )
                 )
                 restoredSnapshot = Self.restoredEngineSnapshot(restoredSnapshot, preserving: record.snapshot)
@@ -826,78 +779,6 @@ final class MainWindowViewModel {
         }
 
         throw AddTorrentLinkError.emptyDownload
-    }
-
-    func addRSSArticleToTransfers(_ article: RSSArticle) async throws {
-        try await addRSSArticleToTransfers(
-            article,
-            options: RSSAutoDownloadAddOptions(downloadPreferences: preferences.downloads)
-        )
-    }
-
-    func addRSSArticleToTransfers(_ article: RSSArticle, options: RSSAutoDownloadAddOptions) async throws {
-        guard let source = article.torrentSource else {
-            throw RSSViewModelError.missingArticleSource
-        }
-
-        let submission = AddTorrentLinkSubmission(
-            source: source.absoluteString,
-            saveDirectory: options.saveDirectory,
-            displayName: article.title,
-            category: options.category,
-            tags: options.tags,
-            startImmediately: options.startImmediately,
-            proxyConfiguration: proxyConfigurationForGeneralRequests()
-        )
-
-        isAddingMagnet = true
-        addLinkErrorMessage = nil
-        addLinkStatusMessage = "Adding RSS article..."
-        defer {
-            isAddingMagnet = false
-        }
-
-        try await addTorrentSource(submission)
-        selectedSection = .transfers
-        transferActionStatusMessage = "Added RSS article to transfers."
-        transferActionErrorMessage = nil
-    }
-
-    func addSearchResultToTransfers(_ result: SearchResult) async throws {
-        try await addSearchResultToTransfers(result, downloadSource: SearchDownloadSource(url: result.downloadURL))
-    }
-
-    func addSearchResultToTransfers(_ result: SearchResult, downloadSource: SearchDownloadSource) async throws {
-        let submission = AddTorrentLinkSubmission(
-            source: sourceString(for: downloadSource),
-            saveDirectory: try defaultDownloadDirectory(),
-            displayName: result.title,
-            category: preferences.downloads.defaultCategory,
-            tags: preferences.downloads.defaultTags,
-            startImmediately: preferences.downloads.startTransfersAfterAdding,
-            proxyConfiguration: proxyConfigurationForGeneralRequests()
-        )
-
-        isAddingMagnet = true
-        addLinkErrorMessage = nil
-        addLinkStatusMessage = "Adding search result..."
-        defer {
-            isAddingMagnet = false
-        }
-
-        try await addTorrentSource(submission)
-        selectedSection = .transfers
-        transferActionStatusMessage = "Added search result to transfers."
-        transferActionErrorMessage = nil
-    }
-
-    private func sourceString(for searchDownloadSource: SearchDownloadSource) -> String {
-        switch searchDownloadSource {
-        case let .magnet(uri):
-            uri
-        case let .remoteURL(url), let .torrentFile(url):
-            url.absoluteString
-        }
     }
 
     private func addMagnetSource(_ magnetURI: String, submission: AddTorrentLinkSubmission) async throws {
@@ -1462,6 +1343,27 @@ final class MainWindowViewModel {
         let targetTorrents = visibleSelectedTorrents.filter { torrent in
             torrent.state.isStopped && canControlTorrentInEngine(torrent)
         }
+        await startTorrents(targetTorrents)
+    }
+
+    func toggleStartPauseFromRowDoubleClick(_ id: TorrentID) async {
+        guard let torrent = filteredTorrents.first(where: { $0.id == id }) else {
+            return
+        }
+
+        selectedTorrentID = id
+        guard canControlTorrentInEngine(torrent) else {
+            return
+        }
+
+        if torrent.state.isStopped {
+            await startTorrents([torrent])
+        } else if torrent.isRunning {
+            await pauseTorrents([torrent])
+        }
+    }
+
+    private func startTorrents(_ targetTorrents: [TorrentSnapshot]) async {
         guard targetTorrents.isEmpty == false else {
             return
         }
@@ -1519,6 +1421,10 @@ final class MainWindowViewModel {
         let targetTorrents = visibleSelectedTorrents.filter { torrent in
             torrent.isRunning && canControlTorrentInEngine(torrent)
         }
+        await pauseTorrents(targetTorrents)
+    }
+
+    private func pauseTorrents(_ targetTorrents: [TorrentSnapshot]) async {
         guard targetTorrents.isEmpty == false else {
             return
         }
@@ -1565,11 +1471,22 @@ final class MainWindowViewModel {
             removingTorrentIDs.subtract(targetIDs)
         }
 
+        var localFileDeletionIDs = Set(targetIDs)
         for torrent in targetTorrents where shouldRemoveFromActiveEngineSession(torrent) {
             do {
                 try await torrentEngine.removeTorrent(id: torrent.id, deletingFiles: deletingFiles)
+                localFileDeletionIDs.remove(torrent.id)
             } catch where isMissingTorrentError(error, for: torrent.id) {
                 engineActionableTorrentIDs.remove(torrent.id)
+            } catch {
+                removeTorrentErrorMessage = String(describing: error)
+                return
+            }
+        }
+
+        if deletingFiles {
+            do {
+                try deleteDownloadedFiles(for: targetTorrents, locallyDeletingIDs: localFileDeletionIDs)
             } catch {
                 removeTorrentErrorMessage = String(describing: error)
                 return
@@ -2018,6 +1935,7 @@ final class MainWindowViewModel {
         engineActionableTorrentIDs.remove(id)
         magnetURIsByTorrentID.removeValue(forKey: id)
         savePathsByTorrentID.removeValue(forKey: id)
+        downloadedFileMetadataByTorrentID.removeValue(forKey: id)
         if removedWasSelected {
             selectedTorrentID = nextSelectedID
         } else {
@@ -2135,6 +2053,7 @@ final class MainWindowViewModel {
             if preservingMissingWorkflowState, mergedSnapshot.shareRules == .defaults {
                 mergedSnapshot.shareRules = existingSnapshot.shareRules
             }
+            mergedSnapshot.resumeData = mergedSnapshot.resumeData ?? existingSnapshot.resumeData
             torrents[index] = mergedSnapshot
             updatedSnapshot = mergedSnapshot
         } else {
@@ -2145,6 +2064,10 @@ final class MainWindowViewModel {
 
         if let savePath = updatedSnapshot.savePath, savePath.isEmpty == false {
             savePathsByTorrentID[updatedSnapshot.id] = savePath
+            let downloadedFiles = DownloadedFileMetadata.metadata(for: updatedSnapshot, savePath: savePath)
+            if downloadedFiles.isEmpty == false {
+                downloadedFileMetadataByTorrentID[updatedSnapshot.id] = downloadedFiles
+            }
         }
 
         summary = SessionSummary(torrents: torrents)
@@ -2191,6 +2114,9 @@ final class MainWindowViewModel {
             }
             if record.savePath.isEmpty == false {
                 savePathsByTorrentID[record.snapshot.id] = record.savePath
+            }
+            if record.downloadedFiles.isEmpty == false {
+                downloadedFileMetadataByTorrentID[record.snapshot.id] = record.downloadedFiles
             }
         }
     }
@@ -2278,6 +2204,10 @@ final class MainWindowViewModel {
         }
 
         savePathsByTorrentID[snapshot.id] = resolvedSavePath
+        let downloadedFiles = DownloadedFileMetadata.metadata(for: snapshot, savePath: resolvedSavePath)
+        if downloadedFiles.isEmpty == false {
+            downloadedFileMetadataByTorrentID[snapshot.id] = downloadedFiles
+        }
         try downloadRecordStore.upsert(
             snapshot,
             magnetURI: magnetURIsByTorrentID[snapshot.id],
@@ -2311,6 +2241,44 @@ final class MainWindowViewModel {
         }
 
         return (try? downloadRecordStore.fetchRestorableRecords()) ?? []
+    }
+
+    private func deleteDownloadedFiles(for torrents: [TorrentSnapshot], locallyDeletingIDs: Set<TorrentID>) throws {
+        let downloadedFiles = torrents
+            .filter { locallyDeletingIDs.contains($0.id) }
+            .flatMap { downloadedFileMetadata(for: $0) }
+        try Self.deleteDownloadedFiles(downloadedFiles)
+    }
+
+    private func downloadedFileMetadata(for torrent: TorrentSnapshot) -> [DownloadedFileMetadata] {
+        if let downloadedFiles = downloadedFileMetadataByTorrentID[torrent.id], downloadedFiles.isEmpty == false {
+            return downloadedFiles
+        }
+
+        let savePath = torrent.savePath ?? savePathsByTorrentID[torrent.id]
+        guard let savePath else {
+            return []
+        }
+
+        return DownloadedFileMetadata.metadata(for: torrent, savePath: savePath)
+    }
+
+    private static func deleteDownloadedFiles(_ downloadedFiles: [DownloadedFileMetadata]) throws {
+        let fileManager = FileManager.default
+        var visitedPaths = Set<String>()
+
+        for downloadedFile in downloadedFiles {
+            let fileURL = downloadedFile.fileURL.standardizedFileURL
+            guard visitedPaths.insert(fileURL.path).inserted else {
+                continue
+            }
+
+            guard fileManager.fileExists(atPath: fileURL.path) else {
+                continue
+            }
+
+            try fileManager.removeItem(at: fileURL)
+        }
     }
 
     private static func shouldStartRestoredTorrent(_ snapshot: TorrentSnapshot) -> Bool {
@@ -2375,6 +2343,7 @@ final class MainWindowViewModel {
         if mergedSnapshot.shareRules == .defaults {
             mergedSnapshot.shareRules = secondary.shareRules
         }
+        mergedSnapshot.resumeData = mergedSnapshot.resumeData ?? secondary.resumeData
         return mergedSnapshot
     }
 

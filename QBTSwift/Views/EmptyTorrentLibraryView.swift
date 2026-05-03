@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct EmptyTorrentLibraryView: View {
+    var onAddFile: () -> Void
+    var onAddLink: () -> Void
+
     var body: some View {
         ContentUnavailableView {
             Label("No Torrents", systemImage: "tray")
@@ -8,11 +11,15 @@ struct EmptyTorrentLibraryView: View {
             Text("Add a torrent file or magnet link to begin.")
         } actions: {
             HStack {
-                Button {} label: {
+                Button {
+                    onAddFile()
+                } label: {
                     Label("Add File", systemImage: "plus")
                 }
 
-                Button {} label: {
+                Button {
+                    onAddLink()
+                } label: {
                     Label("Add Link", systemImage: "link.badge.plus")
                 }
             }

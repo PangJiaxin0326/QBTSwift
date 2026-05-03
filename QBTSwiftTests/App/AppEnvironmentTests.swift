@@ -19,17 +19,6 @@ struct AppEnvironmentTests {
         #expect(viewModel.sidebarFilters.first?.count == 2)
     }
 
-    @Test func liveEnvironmentUsesSwiftNativeSearchPolicy() async {
-        let viewModel = AppEnvironment.live.makeMainWindowViewModel()
-
-        await viewModel.searchViewModel.load()
-
-        #expect(viewModel.searchViewModel.compatibilityPolicy == .current)
-        #expect(viewModel.searchViewModel.compatibilitySummary == "Swift-native search")
-        #expect(viewModel.searchViewModel.plugins.isEmpty == false)
-        #expect(viewModel.searchViewModel.plugins.allSatisfy { $0.source == .swiftNative })
-    }
-
     @Test func environmentWiresLogsAndStatisticsViewModelToSharedServices() async {
         let logService = AppLogService()
         let statisticsService = SessionStatisticsService()
@@ -39,10 +28,6 @@ struct AppEnvironmentTests {
             torrentEngine: FakeTorrentEngine(),
             networkDownloader: NetworkDownloadService(),
             watchedFolderService: WatchedTorrentFolderService(),
-            rssRepository: RSSRepository(),
-            rssRefreshService: RSSFeedRefreshService(downloader: NetworkDownloadService()),
-            searchService: .defaultLive(),
-            searchRepository: SearchRepository(),
             preferencesRepository: PreferencesRepository(),
             logService: logService,
             statisticsService: statisticsService,
@@ -72,10 +57,6 @@ struct AppEnvironmentTests {
             torrentEngine: FakeTorrentEngine(),
             networkDownloader: NetworkDownloadService(),
             watchedFolderService: WatchedTorrentFolderService(),
-            rssRepository: RSSRepository(),
-            rssRefreshService: RSSFeedRefreshService(downloader: NetworkDownloadService()),
-            searchService: .defaultLive(),
-            searchRepository: SearchRepository(),
             preferencesRepository: PreferencesRepository(),
             logService: AppLogService(),
             statisticsService: SessionStatisticsService(),

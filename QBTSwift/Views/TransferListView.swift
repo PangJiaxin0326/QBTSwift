@@ -11,12 +11,13 @@ struct TransferListView: View {
             Group {
                 if visibleColumns.contains(.queue) {
                     TableColumn("#", value: \TorrentSnapshot.queueSortValue) { torrent in
-                        if let position = torrent.queue.position {
-                            Text(position, format: .number)
-                                .monospacedDigit()
-                        } else {
-                            Text("-")
-                                .foregroundStyle(.secondary)
+                        actionCell(for: torrent) {
+                            if let position = torrent.queue.position {
+                                Text(position, format: .number)
+                                    .monospacedDigit()
+                            } else {
+                                placeholderText
+                            }
                         }
                     }
                     .width(min: 42, ideal: 48)
@@ -24,36 +25,44 @@ struct TransferListView: View {
 
                 if visibleColumns.contains(.name) {
                     TableColumn("Name", value: \TorrentSnapshot.name) { torrent in
-                        HStack(spacing: 8) {
-                            Image(systemName: torrent.state.systemImage)
-                                .foregroundStyle(.secondary)
+                        actionCell(for: torrent) {
+                            HStack(spacing: 8) {
+                                Image(systemName: iconName(for: torrent))
+                                    .foregroundStyle(iconStyle(for: torrent))
 
-                            Text(torrent.name)
-                                .lineLimit(1)
+                                Text(torrent.name)
+                                    .lineLimit(1)
+                            }
                         }
                     }
                     .width(min: 260, ideal: 360)
                 }
 
                 if visibleColumns.contains(.size) {
-                    TableColumn("Size", value: \TorrentSnapshot.sizeBytes) { torrent in
-                        Text(TransferFormatters.byteCount(torrent.sizeBytes))
-                            .monospacedDigit()
+                    TableColumn("Size", value: \TorrentSnapshot.originalSizeBytes) { torrent in
+                        actionCell(for: torrent) {
+                            Text(TransferFormatters.byteCount(torrent.originalSizeBytes))
+                                .monospacedDigit()
+                        }
                     }
                     .width(min: 90, ideal: 110)
                 }
 
                 if visibleColumns.contains(.progress) {
-                    TableColumn("Done", value: \TorrentSnapshot.progress) { torrent in
-                        Text(TransferFormatters.progress(torrent.progress))
-                            .monospacedDigit()
+                    TableColumn("Done", value: \TorrentSnapshot.displayProgress) { torrent in
+                        actionCell(for: torrent) {
+                            Text(TransferFormatters.progress(torrent.displayProgress))
+                                .monospacedDigit()
+                        }
                     }
                     .width(min: 70, ideal: 80)
                 }
 
                 if visibleColumns.contains(.status) {
                     TableColumn("Status", value: \TorrentSnapshot.stateSortName) { torrent in
-                        Text(torrent.state.displayName)
+                        actionCell(for: torrent) {
+                            Text(statusText(for: torrent))
+                        }
                     }
                     .width(min: 90, ideal: 110)
                 }
@@ -62,53 +71,118 @@ struct TransferListView: View {
             Group {
                 if visibleColumns.contains(.downloadSpeed) {
                     TableColumn("Down Speed", value: \TorrentSnapshot.downloadRateBytesPerSecond) { torrent in
-                        Text(TransferFormatters.rate(torrent.downloadRateBytesPerSecond))
-                            .monospacedDigit()
+                        actionCell(for: torrent) {
+                            rateText(torrent.downloadRateBytesPerSecond, isUseful: torrent.isDone == false)
+                        }
                     }
                     .width(min: 100, ideal: 120)
                 }
 
                 if visibleColumns.contains(.uploadSpeed) {
                     TableColumn("Up Speed", value: \TorrentSnapshot.uploadRateBytesPerSecond) { torrent in
-                        Text(TransferFormatters.rate(torrent.uploadRateBytesPerSecond))
-                            .monospacedDigit()
+                        actionCell(for: torrent) {
+                            rateText(torrent.uploadRateBytesPerSecond, isUseful: torrent.isDone == false)
+                        }
                     }
                     .width(min: 100, ideal: 120)
                 }
 
                 if visibleColumns.contains(.ratio) {
                     TableColumn("Ratio", value: \TorrentSnapshot.ratio) { torrent in
-                        Text(TransferFormatters.ratio(torrent.ratio))
-                            .monospacedDigit()
+                        actionCell(for: torrent) {
+                            Text(TransferFormatters.ratio(torrent.ratio))
+                                .monospacedDigit()
+                        }
                     }
                     .width(min: 64, ideal: 72)
                 }
 
                 if visibleColumns.contains(.eta) {
                     TableColumn("ETA", value: \TorrentSnapshot.etaSortValue) { torrent in
-                        Text(TransferFormatters.eta(torrent.eta))
-                            .monospacedDigit()
+                        actionCell(for: torrent) {
+                            if torrent.isDone {
+                                placeholderText
+                            } else {
+                                Text(TransferFormatters.eta(torrent.eta))
+                                    .monospacedDigit()
+                            }
+                        }
                     }
                     .width(min: 80, ideal: 92)
                 }
 
                 if visibleColumns.contains(.category) {
                     TableColumn("Category", value: \TorrentSnapshot.category) { torrent in
-                        Text(torrent.category.isEmpty ? "None" : torrent.category)
-                            .foregroundStyle(torrent.category.isEmpty ? .secondary : .primary)
+                        actionCell(for: torrent) {
+                            Text(torrent.category.isEmpty ? "None" : torrent.category)
+                                .foregroundStyle(torrent.category.isEmpty ? .secondary : .primary)
+                        }
                     }
                     .width(min: 90, ideal: 120)
                 }
 
                 if visibleColumns.contains(.tags) {
                     TableColumn("Tags") { torrent in
-                        Text(torrent.tags.sorted().joined(separator: ", "))
-                            .foregroundStyle(torrent.tags.isEmpty ? .secondary : .primary)
-                            .lineLimit(1)
+                        actionCell(for: torrent) {
+                            Text(torrent.tags.sorted().joined(separator: ", "))
+                                .foregroundStyle(torrent.tags.isEmpty ? .secondary : .primary)
+                                .lineLimit(1)
+                        }
                     }
                     .width(min: 90, ideal: 140)
                 }
             }
+        }
+    }
+
+    private var placeholderText: some View {
+        Text("-")
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+    }
+
+    private func actionCell<Content: View>(
+        for _: TorrentSnapshot,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        content()
+    }
+
+    private func iconName(for torrent: TorrentSnapshot) -> String {
+        if torrent.isErrored {
+            return "xmark.circle"
+        }
+
+        if torrent.isDone {
+            return "checkmark.circle"
+        }
+
+        return torrent.state.systemImage
+    }
+
+    private func iconStyle(for torrent: TorrentSnapshot) -> Color {
+        if torrent.isErrored {
+            return .red
+        }
+
+        if torrent.isDone {
+            return .green
+        }
+
+        return .secondary
+    }
+
+    private func statusText(for torrent: TorrentSnapshot) -> String {
+        torrent.isDone ? TorrentState.stoppedUploading.displayName : torrent.state.displayName
+    }
+
+    @ViewBuilder
+    private func rateText(_ bytesPerSecond: Int64, isUseful: Bool) -> some View {
+        if isUseful {
+            Text(TransferFormatters.rate(bytesPerSecond))
+                .monospacedDigit()
+        } else {
+            placeholderText
         }
     }
 }

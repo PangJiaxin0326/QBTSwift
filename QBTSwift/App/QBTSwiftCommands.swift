@@ -109,22 +109,10 @@ struct QBTSwiftCommands: Commands {
                 .keyboardShortcut("1", modifiers: [.command])
                 .disabled(appNavigationActions == nil)
 
-            Button("Show RSS") {
-                appNavigationActions?.showRSS()
-            }
-                .keyboardShortcut("2", modifiers: [.command])
-                .disabled(appNavigationActions == nil)
-
-            Button("Show Search") {
-                appNavigationActions?.showSearch()
-            }
-                .keyboardShortcut("3", modifiers: [.command])
-                .disabled(appNavigationActions == nil)
-
             Button("Show Logs & Statistics") {
                 appNavigationActions?.showLogsAndStatistics()
             }
-                .keyboardShortcut("4", modifiers: [.command])
+                .keyboardShortcut("2", modifiers: [.command])
                 .disabled(appNavigationActions == nil)
         }
     }

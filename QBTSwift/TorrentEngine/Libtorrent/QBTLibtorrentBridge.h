@@ -7,17 +7,19 @@ NS_SWIFT_NAME(LibtorrentNativeBridge)
 
 - (nullable NSArray<NSDictionary<NSString *, id> *> *)downloadMagnet:(NSString *)magnet
                                                               savePath:(NSURL *)savePath
+                                                            resumeData:(nullable NSData *)resumeData
                                                                timeout:(NSTimeInterval)timeout
                                                           metadataOnly:(BOOL)metadataOnly
                                                        startImmediately:(BOOL)startImmediately
                                                                    peer:(nullable NSString *)peer
-                                                                  error:(NSError **)error NS_SWIFT_NAME(downloadMagnet(_:savePath:timeout:metadataOnly:startImmediately:peer:));
+                                                                  error:(NSError **)error NS_SWIFT_NAME(downloadMagnet(_:savePath:resumeData:timeout:metadataOnly:startImmediately:peer:));
 
 - (nullable NSArray<NSDictionary<NSString *, id> *> *)downloadTorrentFile:(NSURL *)torrentFile
                                                                   savePath:(NSURL *)savePath
+                                                                resumeData:(nullable NSData *)resumeData
                                                                    timeout:(NSTimeInterval)timeout
                                                           startImmediately:(BOOL)startImmediately
-                                                                     error:(NSError **)error NS_SWIFT_NAME(downloadTorrentFile(_:savePath:timeout:startImmediately:));
+                                                                     error:(NSError **)error NS_SWIFT_NAME(downloadTorrentFile(_:savePath:resumeData:timeout:startImmediately:));
 
 - (nullable NSArray<NSDictionary<NSString *, id> *> *)activeTorrentStatusesAndReturnError:(NSError **)error NS_SWIFT_NAME(activeTorrentStatuses());
 

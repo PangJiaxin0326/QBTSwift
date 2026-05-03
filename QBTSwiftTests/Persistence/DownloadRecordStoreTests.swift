@@ -1,3 +1,4 @@
+import Foundation
 import SwiftData
 import Testing
 @testable import QBTSwift
@@ -21,7 +22,7 @@ struct DownloadRecordStoreTests {
             tags: ["iso"],
             trackers: []
         )
-        let updatedSnapshot = TorrentSnapshot(
+        var updatedSnapshot = TorrentSnapshot(
             id: firstSnapshot.id,
             name: "Debian Stable Updated",
             progress: 0.75,
@@ -48,6 +49,8 @@ struct DownloadRecordStoreTests {
                 distributedCopies: 1.2
             )
         )
+        let resumeData = Data("resume-data".utf8)
+        updatedSnapshot.resumeData = resumeData
 
         try store.upsert(firstSnapshot, magnetURI: "magnet:?xt=urn:btih:debian", savePath: "/Downloads")
         try store.upsert(updatedSnapshot, magnetURI: nil, savePath: "/Volumes/Torrents")
@@ -69,6 +72,8 @@ struct DownloadRecordStoreTests {
         #expect(records[0].category == "Linux")
         #expect(records[0].tagsData == "iso,updated")
         #expect(records[0].detailsData != nil)
+        #expect(records[0].downloadedFilesData != nil)
+        #expect(records[0].resumeData == resumeData)
         #expect(records[0].updatedAt >= records[0].createdAt)
     }
 
@@ -112,6 +117,71 @@ struct DownloadRecordStoreTests {
         #expect(records.map(\.snapshot.id) == [firstSnapshot.id, secondSnapshot.id])
         #expect(records.map(\.magnetURI) == [magnetURI, nil])
         #expect(records.map(\.savePath) == ["/Downloads", "/Downloads"])
+        #expect(records[0].downloadedFiles.map(\.relativePath) == firstSnapshot.files.map(\.path))
+        #expect(records[0].downloadedFiles.first?.fileURL.path == "/Downloads/ubuntu-24.04-desktop-amd64.iso")
+    }
+
+    @Test func fetchRestorableRecordsRestoresResumeData() throws {
+        let context = try makeContext()
+        let store = DownloadRecordStore(modelContext: context)
+        let resumeData = Data("fast-resume".utf8)
+        var snapshot = TorrentSnapshot.previewTorrents[0]
+        snapshot.resumeData = resumeData
+
+        try store.upsert(snapshot, magnetURI: nil, savePath: "/Downloads")
+
+        let restoredSnapshot = try #require(try store.fetchSnapshots().first)
+        let restoredRecord = try #require(try store.fetchRestorableRecords().first)
+
+        #expect(restoredSnapshot.resumeData == resumeData)
+        #expect(restoredRecord.resumeData == resumeData)
+    }
+
+    @Test func downloadedMetadataRestoresCompletedSizeAndFileURLs() throws {
+        let context = try makeContext()
+        let store = DownloadRecordStore(modelContext: context)
+        let savePath = "/Downloads/Finished"
+        let snapshot = TorrentSnapshot(
+            id: TorrentID(rawValue: "finished"),
+            name: "Finished",
+            progress: 0,
+            state: .stoppedDownloading,
+            sizeBytes: 0,
+            downloadRateBytesPerSecond: 0,
+            uploadRateBytesPerSecond: 0,
+            ratio: 0,
+            eta: nil,
+            savePath: savePath,
+            category: "",
+            tags: [],
+            trackers: [],
+            files: [
+                TorrentFileSnapshot(
+                    path: "Album/track.flac",
+                    sizeBytes: 4_096,
+                    progress: 1,
+                    priority: .normal
+                )
+            ]
+        )
+
+        try store.upsert(snapshot, magnetURI: nil, savePath: savePath)
+
+        let restoredSnapshot = try #require(try store.fetchSnapshots().first)
+        let restoredRecord = try #require(try store.fetchRestorableRecords().first)
+
+        #expect(restoredSnapshot.state == .stoppedUploading)
+        #expect(restoredSnapshot.progress == 1)
+        #expect(restoredSnapshot.sizeBytes == 4_096)
+        #expect(restoredSnapshot.originalSizeBytes == 4_096)
+        #expect(restoredRecord.downloadedFiles == [
+            DownloadedFileMetadata(
+                relativePath: "Album/track.flac",
+                fileURL: URL(fileURLWithPath: "/Downloads/Finished/Album/track.flac"),
+                sizeBytes: 4_096,
+                progress: 1
+            )
+        ])
     }
 
     @Test func deleteRemovesMatchingRecordOnly() throws {

@@ -31,17 +31,40 @@ struct TorrentSnapshot: Identifiable, Hashable, Sendable {
     var limits: TorrentLimitsSnapshot
     var queue: TorrentQueueSnapshot
     var shareRules: TorrentShareRuleSnapshot
+    var resumeData: Data?
 
     var completedBytes: Int64 {
-        guard progress.isFinite, sizeBytes > 0 else {
+        guard progress.isFinite, originalSizeBytes > 0 else {
             return 0
         }
 
-        return Int64((Double(sizeBytes) * normalizedProgress).rounded())
+        return Int64((Double(originalSizeBytes) * displayProgress).rounded())
     }
 
     var remainingBytes: Int64 {
-        max(0, sizeBytes - completedBytes)
+        max(0, originalSizeBytes - completedBytes)
+    }
+
+    var originalSizeBytes: Int64 {
+        if sizeBytes > 0 {
+            return sizeBytes
+        }
+
+        return files.reduce(Int64(0)) { total, file in
+            total + max(0, file.sizeBytes)
+        }
+    }
+
+    var displayProgress: Double {
+        isDone ? 1 : normalizedProgress
+    }
+
+    var isDone: Bool {
+        state == .stoppedUploading || normalizedProgress >= 1 || filesAreComplete
+    }
+
+    var isErrored: Bool {
+        state.isErrored
     }
 
     var stateSortName: String {
@@ -72,6 +95,16 @@ struct TorrentSnapshot: Identifiable, Hashable, Sendable {
         return min(max(progress, 0), 1)
     }
 
+    private var filesAreComplete: Bool {
+        files.isEmpty == false && files.allSatisfy { file in
+            guard file.progress.isFinite else {
+                return false
+            }
+
+            return file.progress >= 1
+        }
+    }
+
     init(
         id: TorrentID,
         name: String,
@@ -92,7 +125,8 @@ struct TorrentSnapshot: Identifiable, Hashable, Sendable {
         pieceAvailability: PieceAvailabilitySnapshot? = nil,
         limits: TorrentLimitsSnapshot = .unlimited,
         queue: TorrentQueueSnapshot = .none,
-        shareRules: TorrentShareRuleSnapshot = .defaults
+        shareRules: TorrentShareRuleSnapshot = .defaults,
+        resumeData: Data? = nil
     ) {
         self.id = id
         self.name = name
@@ -114,6 +148,7 @@ struct TorrentSnapshot: Identifiable, Hashable, Sendable {
         self.limits = limits
         self.queue = queue
         self.shareRules = shareRules
+        self.resumeData = resumeData
     }
 
     static let previewTorrents = [

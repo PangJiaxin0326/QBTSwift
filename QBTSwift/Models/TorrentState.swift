@@ -140,6 +140,19 @@ enum TorrentState: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
+    var isErrored: Bool {
+        switch self {
+        case .missingFiles, .error:
+            true
+        case .unknown, .forcedDownloading, .downloading, .forcedDownloadingMetadata,
+                .downloadingMetadata, .stalledDownloading, .forcedUploading, .uploading,
+                .stalledUploading, .checkingResumeData, .queuedDownloading, .queuedUploading,
+                .checkingUploading, .checkingDownloading, .stoppedDownloading, .stoppedUploading,
+                .moving:
+            false
+        }
+    }
+
     var isStopped: Bool {
         switch self {
         case .stoppedDownloading, .stoppedUploading:

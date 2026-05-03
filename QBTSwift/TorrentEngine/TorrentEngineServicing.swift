@@ -27,6 +27,7 @@ struct AddMagnetRequest: Hashable, Sendable {
     var category: String
     var tags: Set<String>
     var startImmediately: Bool
+    var resumeData: Data?
 
     init(
         magnetURI: String,
@@ -34,7 +35,8 @@ struct AddMagnetRequest: Hashable, Sendable {
         displayName: String? = nil,
         category: String = "",
         tags: Set<String> = [],
-        startImmediately: Bool = true
+        startImmediately: Bool = true,
+        resumeData: Data? = nil
     ) {
         self.magnetURI = magnetURI
         self.saveDirectory = saveDirectory
@@ -42,6 +44,7 @@ struct AddMagnetRequest: Hashable, Sendable {
         self.category = category
         self.tags = tags
         self.startImmediately = startImmediately
+        self.resumeData = resumeData
     }
 }
 
@@ -52,6 +55,7 @@ struct AddTorrentFileEngineRequest: Hashable, Sendable {
     var category: String
     var tags: Set<String>
     var startImmediately: Bool
+    var resumeData: Data?
 
     init(
         fileURL: URL,
@@ -59,7 +63,8 @@ struct AddTorrentFileEngineRequest: Hashable, Sendable {
         displayName: String? = nil,
         category: String = "",
         tags: Set<String> = [],
-        startImmediately: Bool = true
+        startImmediately: Bool = true,
+        resumeData: Data? = nil
     ) {
         self.fileURL = fileURL
         self.saveDirectory = saveDirectory
@@ -67,6 +72,7 @@ struct AddTorrentFileEngineRequest: Hashable, Sendable {
         self.category = category
         self.tags = tags
         self.startImmediately = startImmediately
+        self.resumeData = resumeData
     }
 }
 

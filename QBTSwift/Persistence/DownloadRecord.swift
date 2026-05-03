@@ -17,6 +17,8 @@ final class DownloadRecord {
     var category: String?
     var tagsData: String?
     var detailsData: Data?
+    var downloadedFilesData: Data?
+    @Attribute(.externalStorage) var resumeData: Data?
     var createdAt: Date
     var updatedAt: Date
 
@@ -35,6 +37,8 @@ final class DownloadRecord {
         category: String? = nil,
         tagsData: String? = nil,
         detailsData: Data? = nil,
+        downloadedFilesData: Data? = nil,
+        resumeData: Data? = nil,
         createdAt: Date,
         updatedAt: Date
     ) {
@@ -52,6 +56,8 @@ final class DownloadRecord {
         self.category = category
         self.tagsData = tagsData
         self.detailsData = detailsData
+        self.downloadedFilesData = downloadedFilesData
+        self.resumeData = resumeData
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -65,6 +71,7 @@ extension DownloadRecord {
         createdAt: Date,
         updatedAt: Date
     ) {
+        let downloadedFiles = Self.downloadedFiles(for: snapshot, savePath: savePath)
         self.init(
             idRawValue: snapshot.id.rawValue,
             magnetURI: magnetURI,
@@ -72,14 +79,16 @@ extension DownloadRecord {
             savePath: savePath,
             progress: snapshot.progress,
             stateRawValue: snapshot.state.rawValue,
-            sizeBytes: snapshot.sizeBytes,
-            totalDoneBytes: Self.totalDoneBytes(for: snapshot),
+            sizeBytes: Self.sizeBytes(for: snapshot, downloadedFiles: downloadedFiles),
+            totalDoneBytes: Self.totalDoneBytes(for: snapshot, downloadedFiles: downloadedFiles),
             downloadRateBytesPerSecond: snapshot.downloadRateBytesPerSecond,
             uploadRateBytesPerSecond: snapshot.uploadRateBytesPerSecond,
             ratio: snapshot.ratio,
             category: snapshot.category.nilIfEmpty,
             tagsData: Self.tagsData(for: snapshot.tags),
             detailsData: Self.detailsData(for: snapshot),
+            downloadedFilesData: Self.downloadedFilesData(for: downloadedFiles),
+            resumeData: snapshot.resumeData,
             createdAt: createdAt,
             updatedAt: updatedAt
         )
@@ -87,12 +96,28 @@ extension DownloadRecord {
 
     var torrentSnapshot: TorrentSnapshot {
         let details = Self.details(from: detailsData)
+        let downloadedFiles = Self.downloadedFiles(from: downloadedFilesData)
+        let restoredFiles = details.files.isEmpty
+            ? downloadedFiles.map(\.torrentFileSnapshot)
+            : details.files
+        let restoredFilesSizeBytes = restoredFiles.reduce(Int64(0)) { total, file in
+            total + max(0, file.sizeBytes)
+        }
+        let restoredSizeBytes = max(
+            sizeBytes,
+            DownloadedFileMetadata.totalSizeBytes(downloadedFiles),
+            restoredFilesSizeBytes
+        )
+        let filesAreComplete = DownloadedFileMetadata.allFilesComplete(downloadedFiles)
+            || Self.filesAreComplete(restoredFiles)
+        let restoredProgress = filesAreComplete ? 1 : progress
+        let restoredState = Self.restoredState(rawValue: stateRawValue, filesAreComplete: filesAreComplete)
         return TorrentSnapshot(
             id: TorrentID(rawValue: idRawValue),
             name: name,
-            progress: progress,
-            state: TorrentState(rawValue: stateRawValue) ?? .unknown,
-            sizeBytes: sizeBytes,
+            progress: restoredProgress,
+            state: restoredState,
+            sizeBytes: restoredSizeBytes,
             downloadRateBytesPerSecond: downloadRateBytesPerSecond,
             uploadRateBytesPerSecond: uploadRateBytesPerSecond,
             ratio: ratio,
@@ -101,25 +126,35 @@ extension DownloadRecord {
             category: category ?? "",
             tags: Self.tags(from: tagsData),
             trackers: details.trackers,
-            files: details.files,
+            files: restoredFiles,
             peers: details.peers,
             webSeeds: details.webSeeds,
             pieceAvailability: details.pieceAvailability,
             limits: details.limits,
             queue: details.queue,
-            shareRules: details.shareRules
+            shareRules: details.shareRules,
+            resumeData: resumeData
         )
     }
 
     var restorableRecord: RestorableDownloadRecord {
-        RestorableDownloadRecord(
-            snapshot: torrentSnapshot,
-            magnetURI: magnetURI,
+        let snapshot = torrentSnapshot
+        let downloadedFiles = Self.restorableDownloadedFiles(
+            storedData: downloadedFilesData,
+            snapshot: snapshot,
             savePath: savePath
+        )
+        return RestorableDownloadRecord(
+            snapshot: snapshot,
+            magnetURI: magnetURI,
+            savePath: savePath,
+            downloadedFiles: downloadedFiles,
+            resumeData: snapshot.resumeData ?? resumeData
         )
     }
 
     func update(from snapshot: TorrentSnapshot, magnetURI: String?, savePath: String, updatedAt: Date) {
+        let downloadedFiles = Self.downloadedFiles(for: snapshot, savePath: savePath)
         if let magnetURI {
             self.magnetURI = magnetURI
         }
@@ -127,14 +162,18 @@ extension DownloadRecord {
         self.savePath = savePath
         self.progress = snapshot.progress
         self.stateRawValue = snapshot.state.rawValue
-        self.sizeBytes = snapshot.sizeBytes
-        self.totalDoneBytes = Self.totalDoneBytes(for: snapshot)
+        self.sizeBytes = Self.sizeBytes(for: snapshot, downloadedFiles: downloadedFiles)
+        self.totalDoneBytes = Self.totalDoneBytes(for: snapshot, downloadedFiles: downloadedFiles)
         self.downloadRateBytesPerSecond = snapshot.downloadRateBytesPerSecond
         self.uploadRateBytesPerSecond = snapshot.uploadRateBytesPerSecond
         self.ratio = snapshot.ratio
         category = snapshot.category.nilIfEmpty
         tagsData = Self.tagsData(for: snapshot.tags)
         detailsData = Self.detailsData(for: snapshot)
+        downloadedFilesData = Self.downloadedFilesData(for: downloadedFiles)
+        if let resumeData = snapshot.resumeData {
+            self.resumeData = resumeData
+        }
         self.updatedAt = updatedAt
     }
 
@@ -149,13 +188,21 @@ extension DownloadRecord {
         var shareRules: TorrentShareRuleSnapshot = .defaults
     }
 
-    private static func totalDoneBytes(for snapshot: TorrentSnapshot) -> Int64 {
+    private static func totalDoneBytes(for snapshot: TorrentSnapshot, downloadedFiles: [DownloadedFileMetadata]) -> Int64 {
+        if DownloadedFileMetadata.allFilesComplete(downloadedFiles) {
+            return sizeBytes(for: snapshot, downloadedFiles: downloadedFiles)
+        }
+
         guard snapshot.progress.isFinite else {
             return 0
         }
 
-        let completedBytes = Double(snapshot.sizeBytes) * snapshot.progress
+        let completedBytes = Double(snapshot.originalSizeBytes) * snapshot.displayProgress
         return Int64(completedBytes.rounded())
+    }
+
+    private static func sizeBytes(for snapshot: TorrentSnapshot, downloadedFiles: [DownloadedFileMetadata]) -> Int64 {
+        max(snapshot.originalSizeBytes, DownloadedFileMetadata.totalSizeBytes(downloadedFiles))
     }
 
     private static func tagsData(for tags: Set<String>) -> String? {
@@ -204,6 +251,58 @@ extension DownloadRecord {
         }
 
         return (try? JSONDecoder().decode(PersistedDetails.self, from: data)) ?? PersistedDetails()
+    }
+
+    private static func downloadedFiles(for snapshot: TorrentSnapshot, savePath: String) -> [DownloadedFileMetadata] {
+        DownloadedFileMetadata.metadata(for: snapshot, savePath: savePath)
+    }
+
+    private static func downloadedFilesData(for downloadedFiles: [DownloadedFileMetadata]) -> Data? {
+        guard downloadedFiles.isEmpty == false else {
+            return nil
+        }
+
+        return try? JSONEncoder().encode(downloadedFiles)
+    }
+
+    private static func downloadedFiles(from data: Data?) -> [DownloadedFileMetadata] {
+        guard let data else {
+            return []
+        }
+
+        return (try? JSONDecoder().decode([DownloadedFileMetadata].self, from: data)) ?? []
+    }
+
+    private static func restorableDownloadedFiles(
+        storedData: Data?,
+        snapshot: TorrentSnapshot,
+        savePath: String
+    ) -> [DownloadedFileMetadata] {
+        let storedDownloadedFiles = downloadedFiles(from: storedData)
+        if storedDownloadedFiles.isEmpty == false {
+            return storedDownloadedFiles
+        }
+
+        return downloadedFiles(for: snapshot, savePath: savePath)
+    }
+
+    private static func restoredState(rawValue: String, filesAreComplete: Bool) -> TorrentState {
+        let state = TorrentState(rawValue: rawValue) ?? .unknown
+        guard filesAreComplete, state == .stoppedDownloading else {
+            return state
+        }
+
+        return .stoppedUploading
+    }
+
+    private static func filesAreComplete(_ files: [TorrentFileSnapshot]) -> Bool {
+        files.isEmpty == false && files.allSatisfy { file in
+            guard file.progress.isFinite else {
+                return false
+            }
+
+            return file.progress >= 1
+        }
     }
 }
 
