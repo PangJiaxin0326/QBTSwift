@@ -19,7 +19,7 @@
 ## Public Surface
 
 - `TorrentEngineServicing` is the Swift-facing torrent engine contract used by the app and view models.
-- `AddMagnetRequest` and `AddTorrentFileEngineRequest` describe add requests without exposing libtorrent or Objective-C++ types.
+- `AddMagnetRequest` and `AddTorrentFileEngineRequest` describe add requests without exposing libtorrent or C++ shim types.
 - `TorrentEngineEvent`, `TorrentEngineRejection`, and `TorrentEngineError` keep engine outcomes Swift-native.
 - `LibtorrentTorrentEngine` contains the bridge-facing `LibtorrentDownloadEvent` mapping and owns live snapshot refresh and bridge-backed workflow commands.
 

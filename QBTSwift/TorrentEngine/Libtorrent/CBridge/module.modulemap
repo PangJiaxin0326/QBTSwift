@@ -1,0 +1,12 @@
+//
+//  module.modulemap
+//  QBTSwift
+//
+//  Created by Jiaxin Pang on 2026/5/6.
+//
+
+
+module QBTLibtorrentCBridge {
+    header "QBTLibtorrentCBridge.h"
+    export *
+}

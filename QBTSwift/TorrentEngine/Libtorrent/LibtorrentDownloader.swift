@@ -528,14 +528,15 @@ struct LibtorrentDownloader: Sendable {
     }
 
     static func bridgeError(_ error: any Error) -> DownloaderError {
-        let nsError = error as NSError
-        if nsError.domain == "QBTSwift.LibtorrentBridge", nsError.code == 6 {
-            return .missingTorrent
-        }
-        if nsError.domain == "QBTSwift.LibtorrentBridge",
-           nsError.code == 2,
-           nsError.localizedDescription.localizedCaseInsensitiveContains("duplicate") {
-            return .duplicateTorrent
+        if let bridgeError = error as? LibtorrentBridgeError {
+            switch bridgeError.code {
+            case .missingTorrent:
+                return .missingTorrent
+            case .addTorrentFailed where bridgeError.message.localizedCaseInsensitiveContains("duplicate"):
+                return .duplicateTorrent
+            default:
+                return .bridgeFailed(bridgeError.message)
+            }
         }
 
         return .bridgeFailed(error.localizedDescription)

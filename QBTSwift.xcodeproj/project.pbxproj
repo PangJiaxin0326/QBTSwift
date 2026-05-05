@@ -355,7 +355,7 @@
 				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_OBJC_BRIDGING_HEADER = "QBTSwift/TorrentEngine/Libtorrent/QBTSwift-Bridging-Header.h";
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/QBTSwift/TorrentEngine/Libtorrent/CBridge";
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 6.0;
 			};

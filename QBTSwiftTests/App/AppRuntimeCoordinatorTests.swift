@@ -1,3 +1,4 @@
+import Foundation
 import AppKit
 import Testing
 @testable import QBTSwift

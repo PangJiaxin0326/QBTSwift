@@ -555,12 +555,8 @@ struct LibtorrentTorrentEngineTests {
         }
     }
 
-    @Test func bridgeNSErrorCodeSixNormalizesToMissingTorrent() {
-        let error = NSError(
-            domain: "QBTSwift.LibtorrentBridge",
-            code: 6,
-            userInfo: [NSLocalizedDescriptionKey: "Missing torrent"]
-        )
+    @Test func bridgeMissingTorrentErrorNormalizesToMissingTorrent() {
+       let error = LibtorrentBridgeError(code: .missingTorrent, message: "Missing torrent")
 
         #expect(LibtorrentDownloader.bridgeError(error) == .missingTorrent)
     }

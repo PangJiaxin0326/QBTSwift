@@ -34,7 +34,7 @@ Drop or defer:
 - Defer full Search/RSS, cookies, tracker favicons, updater/executable watcher, full lock-password UX, system shutdown actions, and deep torrent properties internals such as HTTP sources editing.
 - Defer trash/move-content removal policy and complete libtorrent delete alert reconciliation.
 - Defer persisted transfer-table sort settings, upstream-only columns, and secondary sort memory.
-- Defer real libtorrent execution for rename, set location, recheck, reannounce, and share rules until Objective-C++ bridge methods and domain policy exist. Force start, queue movement, and speed limits now have bridge-backed libtorrent calls; normal add/start remains auto-managed, force start explicitly leaves auto-management, and pause clears auto-management so queued, forced, and user-stopped states stay distinct. Swift-native engine contracts are in place, the fake engine executes them for tests, and `LibtorrentTorrentEngine` explicitly reports `.unimplemented` only for bridge-missing workflow commands so the view model uses the documented persisted Swift fallback.
+- Defer real libtorrent execution for rename, set location, recheck, reannounce, and share rules until bridge methods and domain policy exist. Force start, queue movement, and speed limits now have bridge-backed libtorrent calls; normal add/start remains auto-managed, force start explicitly leaves auto-management, and pause clears auto-management so queued, forced, and user-stopped states stay distinct. Swift-native engine contracts are in place, the fake engine executes them for tests, and `LibtorrentTorrentEngine` explicitly reports `.unimplemented` only for bridge-missing workflow commands so the view model uses the documented persisted Swift fallback.
 - Defer qBittorrent's full share-limit policy matrix, including inactive seeding time and match-any/all threshold semantics, until the Swift model grows beyond the current ratio, seeding-time, and stop-condition sheet.
 
 Implemented in Swift:
@@ -50,7 +50,7 @@ Implemented in Swift:
 - `TorrentSnapshot` carries restored/live save-path information for details display, and `DownloadRecordStore` restores save paths from SwiftData records.
 - `MainWindowView` exposes toolbar and Delete-key/menu removal for visible transfer selections.
 - `MainWindowViewModel` presents a confirmation sheet, defaults to keeping downloaded files, supports an explicit delete-files opt-in, removes selected visible rows locally, deletes their SwiftData records, suppresses stale status events after removal, and avoids deleting selections hidden by search/filter.
-- `LibtorrentTorrentEngine`, `LibtorrentDownloader`, and `QBTLibtorrentBridge` remove active libtorrent handles by info hash. The keep-content path mirrors upstream by deleting libtorrent's partfile while preserving downloaded content; the delete-files path passes libtorrent's delete-files flag.
+- `LibtorrentTorrentEngine`, `LibtorrentDownloader`, and `LibtorrentNativeBridge` remove active libtorrent handles by info hash. The keep-content path mirrors upstream by deleting libtorrent's partfile while preserving downloaded content; the delete-files path passes libtorrent's delete-files flag.
 - `DownloadRecordStore.delete(id:)` removes restored transfer records.
 - `MainWindowView` adds transfer row context menus and Torrent menu commands for open destination, copy name/info-hash/magnet/id/content path, rename, set location, force start, force recheck, force reannounce, queue movement, speed limits, and share limits.
 - `MainWindowView` presents native macOS sheets for per-torrent speed limits and share limits. Speed limits use KiB/s input where blank or `0` means unlimited and reject values above the bridge-backed libtorrent integer ceiling; share limits cover ratio, seeding time in minutes, and the current Swift stop conditions.
@@ -108,7 +108,7 @@ Tests:
 - `MainWindowViewModelTests.liveStatusRefreshClearsForcedQueueStateForStoppedSnapshots`
 - `MainWindowViewModelTests.startupAndRefreshDoNotRestoreForcedQueueForStoppedServiceSnapshot`
 - `LibtorrentTorrentEngineTests.bridgeMissingTorrentErrorMapsToEngineMissingTorrent`
-- `LibtorrentTorrentEngineTests.bridgeNSErrorCodeSixNormalizesToMissingTorrent`
+- `LibtorrentTorrentEngineTests.bridgeMissingTorrentErrorNormalizesToMissingTorrent`
 - `MainWindowViewModelTests.appNavigationCanSelectLogsAndStatisticsSection`
 - `MainWindowViewModelTests.addTorrentWorkflowAppendsExecutionLogEntry`
 - `MainWindowViewModelTests.logsAndStatisticsUseLatestRefreshSummaryForCurrentRates`
