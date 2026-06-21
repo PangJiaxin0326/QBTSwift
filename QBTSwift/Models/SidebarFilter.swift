@@ -8,7 +8,6 @@ struct SidebarFilter: Identifiable, Hashable, Sendable {
         case completed
         case running
         case stopped
-        case paused
         case active
         case inactive
         case stalled

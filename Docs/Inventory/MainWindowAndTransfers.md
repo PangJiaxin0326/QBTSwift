@@ -1,41 +1,6 @@
 # Main Window And Transfers Inventory
 
-Inspected upstream paths:
-
-- `qBittorrent/src/gui/mainwindow.cpp`
-- `qBittorrent/src/gui/mainwindow.h`
-- `qBittorrent/src/gui/mainwindow.ui`
-- `qBittorrent/src/gui/transferlist*`
-- `qBittorrent/src/gui/transferlistfilters*`
-- `qBittorrent/src/gui/torrentoptionsdialog.cpp`
-- `qBittorrent/src/gui/torrentoptionsdialog.ui`
-- `qBittorrent/src/gui/torrentsharelimitswidget.*`
-- `qBittorrent/src/base/bittorrent/sharelimits.h`
-- `qBittorrent/src/base/bittorrent/torrentimpl.cpp`
-- `qBittorrent/src/gui/properties/propertieswidget.cpp`
-- `qBittorrent/src/gui/properties/propertieswidget.h`
-- `qBittorrent/src/gui/properties/propertieswidget.ui`
-- `qBittorrent/src/base/bittorrent/session.h`
-- `qBittorrent/src/base/bittorrent/sessionimpl.cpp`
-
-Retain:
-
-- Primary transfers window with native macOS menus, toolbar, filter/search field, sidebar, transfer table, and selected-torrent detail/inspector area.
-- Commands for adding torrent files/links, creating torrents, preferences, start/stop/force start, remove, session pause/resume, queue movement, speed limits, statistics, lock, close, and quit.
-- Transfer table concepts: sortable configurable columns, extended selection, context menu actions, drag/drop inputs, rename, set location, category/tag assignment, tracker editing, recheck/reannounce, open destination, copy/export actions.
-- Filter sidebar concepts: status, categories, tags, trackers, tracker status, counts, and visible-torrent actions.
-- Window/status indicators: transfer count, paused marker, optional speed title, dock/menu-bar speed updates, alternative speed mode, connection/settings entry, restart/update notice, execution log severity toggles.
-- Logs and statistics entry point with execution log, severity filtering, session counters, speed graph, diagnostics export, and clear-log action.
-
-Drop or defer:
-
-- Drop Qt-specific mechanics such as `QMainWindow`, `QAction`, `QSplitter`, `QTabWidget`, `QTreeView`, custom delegates, and Qt theme plumbing.
-- Drop non-macOS minimize/tray and platform branches.
-- Defer full Search/RSS, cookies, tracker favicons, updater/executable watcher, full lock-password UX, system shutdown actions, and deep torrent properties internals such as HTTP sources editing.
-- Defer trash/move-content removal policy and complete libtorrent delete alert reconciliation.
-- Defer persisted transfer-table sort settings, upstream-only columns, and secondary sort memory.
-- Defer real libtorrent execution for rename, set location, recheck, reannounce, and share rules until bridge methods and domain policy exist. Force start, queue movement, and speed limits now have bridge-backed libtorrent calls; normal add/start remains auto-managed, force start explicitly leaves auto-management, and pause clears auto-management so queued, forced, and user-stopped states stay distinct. Swift-native engine contracts are in place, the fake engine executes them for tests, and `LibtorrentTorrentEngine` explicitly reports `.unimplemented` only for bridge-missing workflow commands so the view model uses the documented persisted Swift fallback.
-- Defer qBittorrent's full share-limit policy matrix, including inactive seeding time and match-any/all threshold semantics, until the Swift model grows beyond the current ratio, seeding-time, and stop-condition sheet.
+Describes the main-window and transfers UI that exists today. The app shows a single Transfers view scoped to downloading torrents and magnets.
 
 Implemented in Swift:
 
@@ -111,11 +76,11 @@ Tests:
 - `LibtorrentTorrentEngineTests.bridgeMissingTorrentErrorNormalizesToMissingTorrent`
 - `MainWindowViewModelTests.addTorrentWorkflowAppendsExecutionLogEntry`
 
-Suggested Swift boundaries:
+Swift boundaries:
 
 - `MainWindowView` / `MainWindowViewModel`
-- `MainCommands`
-- `TransfersShellView` / `TransfersViewModel`
-- `TransferListView` / `TransferListViewModel`
-- `TransferFiltersSidebarView` / `TransferFiltersViewModel`
-- `SessionStatusBarView` / `SessionStatusViewModel`
+- `QBTSwiftCommands` (menu commands) and `TorrentCommandActions`
+- `TransferListView` (native macOS `Table`)
+- `SidebarView` / `SidebarFilterRow` (status, category, and tag filters)
+- `StatusBarView`
+- `TorrentDetailsView` (General, Trackers, Files, Peers, Web Seeds, Pieces, Speed)

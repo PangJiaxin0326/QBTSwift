@@ -2029,8 +2029,6 @@ final class MainWindowViewModel {
             torrent.isRunning
         case .stopped:
             torrent.state.isStopped
-        case .paused:
-            torrent.state.isStopped
         case .active:
             torrent.hasTransferActivity
         case .inactive:
