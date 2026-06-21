@@ -347,13 +347,18 @@ actor ManagedTorrent: PeerConnectionDelegate {
     }
 
     private func trackerLoop() async {
-        guard let metainfo else { return }
+        // NOTE: this must run for magnets too. A magnet has no `metainfo` yet, but
+        // its `tr=` trackers (in `addedTrackers`) are the primary way to bootstrap
+        // peers that then serve the metadata (BEP-9). Gating the whole loop behind
+        // `metainfo` left magnets able to discover peers only via DHT.
         var urls: [(url: String, tier: Int)] = []
-        if metainfo.announceList.isEmpty {
-            if let announce = metainfo.announce { urls.append((announce, 0)) }
-        } else {
-            for (tier, group) in metainfo.announceList.enumerated() {
-                for url in group { urls.append((url, tier)) }
+        if let metainfo {
+            if metainfo.announceList.isEmpty {
+                if let announce = metainfo.announce { urls.append((announce, 0)) }
+            } else {
+                for (tier, group) in metainfo.announceList.enumerated() {
+                    for url in group { urls.append((url, tier)) }
+                }
             }
         }
         for tracker in addedTrackers { urls.append((tracker, urls.count)) }
@@ -838,7 +843,10 @@ actor ManagedTorrent: PeerConnectionDelegate {
     // MARK: - Helpers
 
     func bytesLeft() -> Int64 {
-        guard let metainfo else { return 0 }
+        // Metadata not known yet (magnet): report a large sentinel so trackers
+        // treat us as a leecher and return seeds, instead of `0` which signals
+        // "complete" and yields leechers only.
+        guard let metainfo else { return Int64.max }
         let done = Int64((currentBitfieldCache?.setBitCount ?? 0)) * Int64(metainfo.pieceLength)
         return max(0, metainfo.totalLength - done)
     }

@@ -148,6 +148,53 @@ struct SessionLifecycleTests {
         await session.shutdown()
     }
 
+    /// Bug 1 (real-swarm interop): `trackerLoop` previously did
+    /// `guard let metainfo else { return }`, so a *magnet* (no metainfo yet) never
+    /// announced to its `tr=` trackers and could find peers only via DHT — yielding
+    /// 0 peers, hence no one to serve the BEP-9 metadata. The loop must run for a
+    /// magnet using its `addedTrackers`.
+    ///
+    /// Offline, the announce itself fails (no network), but the tracker MUST still
+    /// be registered in `status.trackers`, which proves the loop ran for the
+    /// nil-metainfo magnet. Before the fix this list stayed empty.
+    @Test("a magnet with a tr= tracker drives the tracker loop (no metadata yet)")
+    func magnetRegistersItsTracker() async throws {
+        // A magnet for a random infohash with one (unreachable, offline) tracker.
+        let infoHashHex = "58846860f0a766f8a42b0bb214d8c713fdf1b167"
+        let trackerURL = "udp://tracker.invalid.example:1337/announce"
+        let magnet = try MagnetLink(
+            uri: "magnet:?xt=urn:btih:\(infoHashHex)&tr=\(trackerURL.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)"
+        )
+
+        var config = SessionConfiguration.default
+        config.enableDHT = false  // isolate: only the magnet's tr= tracker can register.
+        let session = try await Session(configuration: config)
+        defer { Task { await session.shutdown() } }
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("tk-magnet-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let handle = try await session.addMagnet(
+            magnet, saveDirectory: root, displayName: nil, start: true, resumeData: nil
+        )
+
+        // Poll briefly until the tracker loop has registered the magnet's tracker.
+        var trackers: [TrackerInfo] = []
+        for _ in 0..<50 {
+            let status = try await session.status(for: handle)
+            // The magnet has no metadata: this proves the loop runs anyway.
+            #expect(status.hasMetadata == false)
+            trackers = status.trackers
+            if trackers.contains(where: { $0.url == trackerURL }) { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(
+            trackers.contains { $0.url == trackerURL },
+            "magnet trackerLoop must register the tr= tracker even without metadata"
+        )
+    }
+
     @Test("resumeData round-trips through the session")
     func resumeDataRoundTrip() async throws {
         let (_, bytes, src) = try await Self.makeTorrentBytes()
