@@ -227,6 +227,8 @@ actor ManagedTorrent: PeerConnectionDelegate {
             // (4) Request driver: periodically re-pump unchoked peers so a single
             //     missed wakeup never stalls a download (also drives endgame).
             group.addTask { await me.requestDriverLoop() }
+            // (5) DHT peer-discovery loop (magnets / low-peer torrents).
+            group.addTask { await me.dhtLoop() }
             await group.waitForAll()
         }
     }
@@ -251,6 +253,74 @@ actor ManagedTorrent: PeerConnectionDelegate {
                     await pumpRequests(for: token)
                 }
             }
+        }
+    }
+
+    /// Discovers peers via the shared session DHT node (BEP-5). For magnets and
+    /// low-peer torrents this is often the only peer source. Each round runs one
+    /// iterative `get_peers(infoHash)` lookup, streaming discovered peers straight
+    /// into `offerPeers`; rounds repeat on a refresh interval. Once we have data to
+    /// share, we `announce_peer` so other nodes can find us.
+    ///
+    /// Cancellation-safe: the per-round lookup stream is consumed in this task and
+    /// its continuation cancels the lookup when this task is cancelled.
+    private func dhtLoop() async {
+        guard config.enableDHT else { return }
+        // The interval between full refresh lookups. BEP-5 announce TTL is ~15 min;
+        // we re-lookup more often early to ramp peers, then settle.
+        let refreshInterval: Duration = .seconds(180)
+
+        while !Task.isCancelled {
+            // Resolve (and lazily start) the shared DHT node.
+            guard let node = await session?.ensureDHT() else {
+                // DHT disabled at the session level or failed to bind — retry later.
+                try? await Task.sleep(for: .seconds(10))
+                continue
+            }
+
+            // Only spend a lookup when we actually want peers: always while we lack
+            // metadata or aren't seeding and are below the per-torrent connection cap.
+            if shouldSeekPeersViaDHT() {
+                await runDHTLookup(node: node)
+                // After a lookup, if we have data, announce ourselves (best-effort).
+                if metainfo != nil, await hasAnyPiece() {
+                    let port = await session?.listenPort ?? 0
+                    if port != 0 {
+                        await node.announce(infoHash: infoHash, port: port)
+                    }
+                }
+            }
+
+            // Wait before the next refresh (interruptible by cancellation).
+            try? await Task.sleep(for: refreshInterval)
+        }
+    }
+
+    /// Whether the torrent currently wants more peers from the DHT.
+    private func shouldSeekPeersViaDHT() -> Bool {
+        if finishedEmitted { return false }                 // complete: no need to find peers
+        if metainfo == nil { return true }                  // magnet: always seek
+        // Have metadata: seek while we're under the connection cap (low-peer).
+        let cap = perTorrentConnLimit <= 0 ? Int.max : perTorrentConnLimit
+        return connections.count < cap
+    }
+
+    private func hasAnyPiece() async -> Bool {
+        guard let store else { return false }
+        return await store.currentBitfield().setBitCount > 0
+    }
+
+    /// Consumes one iterative `get_peers` lookup, feeding peers as they arrive. The
+    /// lookup self-terminates on convergence; a hard cap bounds the round's latency.
+    private func runDHTLookup(node: DHTNode) async {
+        let stream = node.getPeers(for: infoHash)
+        var collected = 0
+        let maxPerRound = 200  // bound a single round's peer intake
+        for await peer in stream {
+            if Task.isCancelled { break }
+            await offerPeers([peer])
+            collected += 1
+            if collected >= maxPerRound { break }
         }
     }
 

@@ -71,6 +71,12 @@ public actor Session {
     private var listenStarted = false
     private(set) var listenPort: UInt16 = 0
 
+    // One shared DHT node per session (BEP-5), started lazily on first need when
+    // `enableDHT` is on. `nil` until started; torrents query it for magnet/low-peer
+    // peer discovery.
+    private var dhtNode: DHTNode?
+    private var dhtStarting = false
+
     // Multicast event continuations.
     private var eventContinuations: [UUID: AsyncStream<SessionEvent>.Continuation] = [:]
 
@@ -235,6 +241,10 @@ public actor Session {
         if configuration.allowIncomingConnections {
             try? await ensureListening()
         }
+        // Warm up the shared DHT so magnet/low-peer torrents can discover peers.
+        if configuration.enableDHT {
+            _ = await ensureDHT()
+        }
         if start {
             await torrent.start()
         }
@@ -355,6 +365,10 @@ public actor Session {
         }
         torrents.removeAll()
         order.removeAll()
+        if let dhtNode {
+            await dhtNode.stop()
+        }
+        dhtNode = nil
         listener?.cancel()
         listener = nil
         listenStarted = false
@@ -387,6 +401,36 @@ public actor Session {
 
     /// The actual bound listen port (after `ensureListening`).
     func currentListenPort() -> UInt16 { listenPort }
+
+    // MARK: - DHT
+
+    /// Starts the shared DHT node if `enableDHT` is on and it isn't already up.
+    /// Idempotent and best-effort: a bind failure leaves DHT off (downloads still
+    /// work via trackers / injected peers). Returns the node, or `nil` if disabled
+    /// or unavailable.
+    func ensureDHT() async -> DHTNode? {
+        guard configuration.enableDHT else { return nil }
+        if let dhtNode { return dhtNode }
+        guard !dhtStarting else { return dhtNode }
+        dhtStarting = true
+        defer { dhtStarting = false }
+        // Bind the DHT to the same port family as the listener when possible; an
+        // ephemeral port is fine (we are outbound-mostly).
+        let transport = UDPDHTTransport(port: 0)
+        let node = DHTNode(bootstrapNodes: configuration.dhtBootstrapNodes, transport: transport)
+        do {
+            try await node.start()
+            dhtNode = node
+            return node
+        } catch {
+            // DHT is best-effort; swallow and continue without it.
+            await node.stop()
+            return nil
+        }
+    }
+
+    /// The shared DHT node, if it is running (no start side effect).
+    func currentDHT() -> DHTNode? { dhtNode }
 
     /// Ensures the listener is up and returns its bound port (used by the
     /// self-test to learn the seed's loopback port).
