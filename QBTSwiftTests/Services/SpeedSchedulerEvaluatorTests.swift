@@ -38,6 +38,24 @@ struct SpeedSchedulerEvaluatorTests {
         #expect(evaluator.isAlternativeLimitTime(scheduler: overnightSchedule, at: date(2026, 5, 4, 12, 0, calendar: calendar)) == false)
     }
 
+    @Test func overnightSchedulerHonorsSelectedStartDaysOnly() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let evaluator = SpeedSchedulerEvaluator(calendar: calendar)
+        let schedule = SpeedSchedulerPreferences(
+            isEnabled: true,
+            startMinuteOfDay: 20 * 60,
+            endMinuteOfDay: 8 * 60,
+            days: .weekdays
+        )
+
+        #expect(evaluator.isAlternativeLimitTime(scheduler: schedule, at: date(2026, 5, 8, 21, 0, calendar: calendar)))
+        #expect(evaluator.isAlternativeLimitTime(scheduler: schedule, at: date(2026, 5, 9, 7, 59, calendar: calendar)))
+        #expect(evaluator.isAlternativeLimitTime(scheduler: schedule, at: date(2026, 5, 9, 12, 0, calendar: calendar)) == false)
+        #expect(evaluator.isAlternativeLimitTime(scheduler: schedule, at: date(2026, 5, 9, 21, 0, calendar: calendar)) == false)
+        #expect(evaluator.isAlternativeLimitTime(scheduler: schedule, at: date(2026, 5, 11, 7, 59, calendar: calendar)) == false)
+    }
+
     private func date(
         _ year: Int,
         _ month: Int,

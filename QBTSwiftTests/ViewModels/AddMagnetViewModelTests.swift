@@ -136,20 +136,25 @@ struct AddMagnetViewModelTests {
 
     @Test func addTorrentURLUsesSubmittedOptionsWhenFieldsChangeDuringDownload() async throws {
         let engine = RecordingTorrentEngine()
-        var viewModel: MainWindowViewModel!
+        let viewModelBox = MainWindowViewModelBox()
         let network = MutatingNetworkDownloader(result: .torrentFile) {
+            guard let viewModel = viewModelBox.viewModel else {
+                return
+            }
+
             viewModel.pendingMagnetURI = "https://example.invalid/changed.torrent"
             viewModel.pendingSavePath = "/tmp/QBTSwiftChanged"
             viewModel.pendingStartPaused = false
             viewModel.pendingCategory = "Changed"
             viewModel.pendingTagsText = "changed"
         }
-        viewModel = MainWindowViewModel(
+        let viewModel = MainWindowViewModel(
             torrentListService: InMemoryTorrentListService(snapshots: []),
             torrentEngine: engine,
             networkDownloader: network,
             downloadsDirectoryProvider: { URL(fileURLWithPath: "/Unused", isDirectory: true) }
         )
+        viewModelBox.viewModel = viewModel
 
         viewModel.pendingMagnetURI = "https://example.invalid/legal.torrent"
         viewModel.pendingSavePath = "/tmp/QBTSwiftSubmitted"
@@ -171,20 +176,25 @@ struct AddMagnetViewModelTests {
     @Test func addTorrentURLMagnetRedirectUsesSubmittedOptionsWhenFieldsChangeDuringDownload() async throws {
         let magnet = "magnet:?xt=urn:btih:1111111111111111111111111111111111111111&dn=Submitted"
         let engine = RecordingTorrentEngine()
-        var viewModel: MainWindowViewModel!
+        let viewModelBox = MainWindowViewModelBox()
         let network = MutatingNetworkDownloader(result: .magnet(magnet)) {
+            guard let viewModel = viewModelBox.viewModel else {
+                return
+            }
+
             viewModel.pendingMagnetURI = "https://example.invalid/changed"
             viewModel.pendingSavePath = "/tmp/QBTSwiftChanged"
             viewModel.pendingStartPaused = false
             viewModel.pendingCategory = "Changed"
             viewModel.pendingTagsText = "changed"
         }
-        viewModel = MainWindowViewModel(
+        let viewModel = MainWindowViewModel(
             torrentListService: InMemoryTorrentListService(snapshots: []),
             torrentEngine: engine,
             networkDownloader: network,
             downloadsDirectoryProvider: { URL(fileURLWithPath: "/Unused", isDirectory: true) }
         )
+        viewModelBox.viewModel = viewModel
 
         viewModel.pendingMagnetURI = "https://example.invalid/redirect"
         viewModel.pendingSavePath = "/tmp/QBTSwiftSubmittedMagnet"
@@ -667,6 +677,11 @@ private actor MutatingNetworkDownloader: NetworkDownloading {
     }
 }
 
+@MainActor
+private final class MainWindowViewModelBox {
+    var viewModel: MainWindowViewModel?
+}
+
 private actor SlowNetworkDownloader: NetworkDownloading {
     func download(_ request: NetworkDownloadRequest) async throws -> NetworkDownloadResult {
         try await Task.sleep(nanoseconds: 60_000_000_000)
@@ -850,7 +865,7 @@ private actor RecordingTorrentEngine: TorrentEngineServicing {
     func addTorrentFile(_ request: AddTorrentFileEngineRequest) async throws -> TorrentSnapshot {
         torrentFileRequests.append(request)
         let snapshot = fileSnapshot ?? TorrentSnapshot(
-            id: TorrentID(rawValue: "file:\(request.fileURL.path.lowercased())"),
+            id: TorrentID(rawValue: "file:\(request.fileURL.standardizedFileURL.path)"),
             name: request.displayName ?? request.fileURL.deletingPathExtension().lastPathComponent,
             progress: 0,
             state: .downloadingMetadata,

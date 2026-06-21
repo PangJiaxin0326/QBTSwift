@@ -37,7 +37,7 @@ struct QBittorrentSettingsImporter {
         }
 
         if let proxyPort = values["Network\\Proxy\\Port"] ?? values["Connection\\Proxy\\Port"],
-           let port = Int(proxyPort) {
+           let port = Self.port(from: proxyPort) {
             preferences.network.proxyPort = port
         }
 
@@ -50,10 +50,11 @@ struct QBittorrentSettingsImporter {
         if let useProxyForGeneral = values["Network\\Proxy\\Profiles\\Misc"] {
             preferences.network.useProxyForGeneralRequests = Self.bool(from: useProxyForGeneral)
         }
-        if let listenPort = values["BitTorrent\\Session\\Port"], let port = Int(listenPort) {
+        if let listenPort = values["BitTorrent\\Session\\Port"], let port = Self.port(from: listenPort) {
             preferences.network.listenPort = port
         }
-        if let maximumConnections = values["BitTorrent\\Session\\MaxConnections"], let count = Int(maximumConnections) {
+        if let maximumConnections = values["BitTorrent\\Session\\MaxConnections"],
+           let count = Self.positiveInt(from: maximumConnections) {
             preferences.advanced.maximumConnections = count
         }
         if let enableDHT = values["BitTorrent\\Session\\DHT"], enableDHT.isEmpty == false {
@@ -84,6 +85,22 @@ struct QBittorrentSettingsImporter {
         }
 
         return values
+    }
+
+    private static func port(from value: String) -> Int? {
+        guard let port = Int(value), (1...65_535).contains(port) else {
+            return nil
+        }
+
+        return port
+    }
+
+    private static func positiveInt(from value: String) -> Int? {
+        guard let count = Int(value), count > 0 else {
+            return nil
+        }
+
+        return count
     }
 
     private static func bool(from value: String) -> Bool {

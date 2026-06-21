@@ -112,7 +112,7 @@ struct RSSAutoDownloadAddOptions: Codable, Equatable, Sendable {
         self.savePath = savePath
         self.startImmediately = startImmediately
         self.category = category
-        self.tags = tags
+        self.tags = TagListFormatter.normalizedTags(from: tags)
     }
 
     init(downloadPreferences: DownloadPreferences) {
@@ -126,6 +126,23 @@ struct RSSAutoDownloadAddOptions: Codable, Equatable, Sendable {
 
     var saveDirectory: URL {
         URL(fileURLWithPath: savePath, isDirectory: true)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case savePath
+        case startImmediately
+        case category
+        case tags
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            savePath: try container.decodeIfPresent(String.self, forKey: .savePath) ?? "",
+            startImmediately: try container.decodeIfPresent(Bool.self, forKey: .startImmediately) ?? true,
+            category: try container.decodeIfPresent(String.self, forKey: .category) ?? "",
+            tags: try container.decodeIfPresent(Set<String>.self, forKey: .tags) ?? []
+        )
     }
 }
 
@@ -386,16 +403,16 @@ struct RSSAutoDownloadRule: Codable, Identifiable, Equatable, Sendable {
     }
 
     private func expressionList(from value: String) -> [String] {
-        guard value.isEmpty == false else {
+        let trimmedValue = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedValue.isEmpty == false else {
             return []
         }
 
         if useRegex {
-            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? [] : [trimmed]
+            return [trimmedValue]
         }
 
-        return value.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        return trimmedValue.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
     }
 
     private func matchesExpression(_ title: String, expression: String) -> Bool {
@@ -404,7 +421,11 @@ struct RSSAutoDownloadRule: Codable, Identifiable, Equatable, Sendable {
         }
 
         if useRegex {
-            return Self.regex(expression).firstMatch(in: title, range: NSRange(title.startIndex..<title.endIndex, in: title)) != nil
+            guard let regex = Self.regex(expression) else {
+                return false
+            }
+
+            return regex.firstMatch(in: title, range: NSRange(title.startIndex..<title.endIndex, in: title)) != nil
         }
 
         let tokens = expression.split(whereSeparator: { $0.isWhitespace }).map(String.init)
@@ -414,7 +435,11 @@ struct RSSAutoDownloadRule: Codable, Identifiable, Equatable, Sendable {
 
         return tokens.allSatisfy { token in
             let pattern = Self.wildcardRegexPattern(from: token)
-            return Self.regex(pattern).firstMatch(in: title, range: NSRange(title.startIndex..<title.endIndex, in: title)) != nil
+            guard let regex = Self.regex(pattern) else {
+                return false
+            }
+
+            return regex.firstMatch(in: title, range: NSRange(title.startIndex..<title.endIndex, in: title)) != nil
         }
     }
 
@@ -485,12 +510,8 @@ struct RSSAutoDownloadRule: Codable, Identifiable, Equatable, Sendable {
         return markers
     }
 
-    private static func regex(_ pattern: String) -> NSRegularExpression {
-        if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
-            return regex
-        }
-
-        return try! NSRegularExpression(pattern: #"a\Ab"#)
+    private static func regex(_ pattern: String) -> NSRegularExpression? {
+        try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
     }
 
     private static func wildcardRegexPattern(from wildcard: String) -> String {
@@ -529,7 +550,10 @@ struct RSSAutoDownloadRule: Codable, Identifiable, Equatable, Sendable {
             #"\bs0?(\d{1,4})[ -_\.]?e0?(\d{1,4})(?:\D|\b)"#,
             #"\b(\d{1,4})x0?(\d{1,4})(?:\D|\b)"#
         ] {
-            let regex = Self.regex(pattern)
+            guard let regex = Self.regex(pattern) else {
+                continue
+            }
+
             let range = NSRange(title.startIndex..<title.endIndex, in: title)
             guard let match = regex.firstMatch(in: title, range: range),
                   match.numberOfRanges >= 3,
@@ -552,7 +576,10 @@ struct RSSAutoDownloadRule: Codable, Identifiable, Equatable, Sendable {
             #"(\d{4}[.\-]\d{1,2}[.\-]\d{1,2})"#,
             #"(\d{1,2}[.\-]\d{1,2}[.\-]\d{4})"#
         ] {
-            let regex = Self.regex(pattern)
+            guard let regex = Self.regex(pattern) else {
+                continue
+            }
+
             let range = NSRange(title.startIndex..<title.endIndex, in: title)
             guard let match = regex.firstMatch(in: title, range: range) else {
                 continue
@@ -684,7 +711,7 @@ struct RSSAutoDownloadRule: Codable, Identifiable, Equatable, Sendable {
                 savePath: savePath,
                 startImmediately: stopped.map { !$0 } ?? true,
                 category: category,
-                tags: Set(tags)
+                tags: TagListFormatter.normalizedTags(from: Set(tags))
             )
         } else {
             let savePath = try container.decodeIfPresent(String.self, forKey: .savePath) ?? ""
@@ -990,11 +1017,5 @@ private let RSSParserHTMLEntityReplacements: [(String, String)] = [
 private extension Dictionary where Key == String, Value == String {
     func caseInsensitiveValue(for key: String) -> String? {
         first { $0.key.caseInsensitiveCompare(key) == .orderedSame }?.value
-    }
-}
-
-private extension String {
-    var nilIfEmpty: String? {
-        isEmpty ? nil : self
     }
 }

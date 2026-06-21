@@ -30,10 +30,10 @@ final class PreferencesViewModel {
 
     var defaultTagsText: String {
         get {
-            draft.downloads.defaultTags.sorted().joined(separator: ", ")
+            TagListFormatter.displayText(from: draft.downloads.defaultTags)
         }
         set {
-            draft.downloads.defaultTags = Self.tags(from: newValue)
+            draft.downloads.defaultTags = TagListFormatter.tags(from: newValue)
         }
     }
 
@@ -122,7 +122,7 @@ final class PreferencesViewModel {
     }
 
     func watchedFolderTagsText(for rule: WatchedFolderRule) -> String {
-        rule.tags.sorted().joined(separator: ", ")
+        TagListFormatter.displayText(from: rule.tags)
     }
 
     func setWatchedFolderTags(_ text: String, for id: WatchedFolderRule.ID) {
@@ -130,7 +130,7 @@ final class PreferencesViewModel {
             return
         }
 
-        draft.downloads.watchedFolders[index].tags = Self.tags(from: text)
+        draft.downloads.watchedFolders[index].tags = TagListFormatter.tags(from: text)
     }
 
     func setWatchedFolderPath(_ path: String, for id: WatchedFolderRule.ID, target: WatchedFolderDirectoryTarget) {
@@ -267,12 +267,4 @@ final class PreferencesViewModel {
         )
     }
 
-    private static func tags(from text: String) -> Set<String> {
-        Set(
-            text
-                .split(separator: ",")
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { $0.isEmpty == false }
-        )
-    }
 }

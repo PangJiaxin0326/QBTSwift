@@ -614,6 +614,34 @@ struct MainWindowViewModelTests {
             })
     }
 
+    @Test func cancelingFileAddAfterEngineCreatesTorrentRemovesEngineTorrent() async throws {
+        let sourceFile = FileManager.default.temporaryDirectory.appending(path: "Cancel-\(UUID().uuidString).torrent")
+        try Data("torrent".utf8).write(to: sourceFile)
+        defer { try? FileManager.default.removeItem(at: sourceFile) }
+
+        let engine = RecordingMainWindowTorrentEngine(gatedTorrentFileAddIndices: [0])
+        let viewModel = MainWindowViewModel(
+            torrentListService: InMemoryTorrentListService(snapshots: []),
+            torrentEngine: engine
+        )
+        viewModel.pendingMagnetURI = sourceFile.absoluteString
+
+        let addTask = Task {
+            await viewModel.addPendingMagnet()
+        }
+        try await engine.waitForStartedTorrentFileAddCount(1)
+        addTask.cancel()
+        await engine.releaseTorrentFileAdd(at: 0)
+        await addTask.value
+
+        let id = TorrentID(rawValue: "file:\(sourceFile.standardizedFileURL.path)")
+        #expect(await engine.recordedRemovalRequests() == [RemovalRequest(id: id, deletingFiles: false)])
+        #expect(await engine.snapshots().isEmpty)
+        #expect(viewModel.torrents.isEmpty)
+        #expect(viewModel.addLinkStatusMessage == "Download canceled.")
+        #expect(viewModel.addLinkErrorMessage == nil)
+    }
+
     @Test func logsAndStatisticsUseLatestRefreshSummaryForCurrentRates() async {
         let active = makeSnapshot(
             id: "active-stats",
@@ -644,6 +672,39 @@ struct MainWindowViewModelTests {
         #expect(viewModel.pendingMagnetURI == magnetURL.absoluteString)
         #expect(viewModel.addLinkStatusMessage == "Ready to add external torrent.")
         #expect(viewModel.addLinkErrorMessage == nil)
+    }
+
+    @Test func externalMagnetOpenBeforePreferenceLoadUsesLoadedDownloadPath() async throws {
+        let fallbackPreferences = AppPreferences.defaults(downloadsDirectory: URL(fileURLWithPath: "/Fallback", isDirectory: true))
+        var loadedPreferences = fallbackPreferences
+        loadedPreferences.downloads.defaultSavePath = "/Configured"
+        loadedPreferences.downloads.startTransfersAfterAdding = false
+        let repository = PreferencesRepository(defaultsProvider: { fallbackPreferences })
+        await repository.save(loadedPreferences)
+        let engine = RecordingMainWindowTorrentEngine()
+        let viewModel = MainWindowViewModel(
+            torrentListService: InMemoryTorrentListService(snapshots: []),
+            torrentEngine: engine,
+            preferencesRepository: repository,
+            preferences: fallbackPreferences
+        )
+        let magnetURL = try #require(URL(string: "magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc&dn=External"))
+
+        viewModel.handleExternalOpen(magnetURL)
+
+        #expect(viewModel.isAddLinkSheetPresented == false)
+
+        #expect(await viewModel.loadPreferences())
+        #expect(viewModel.isAddLinkSheetPresented)
+        #expect(viewModel.pendingMagnetURI == magnetURL.absoluteString)
+        #expect(viewModel.pendingSavePath == "/Configured")
+        #expect(viewModel.pendingStartPaused)
+
+        await viewModel.addPendingMagnet()
+
+        let request = try #require(await engine.recordedMagnetRequests().first)
+        #expect(request.saveDirectory.path == "/Configured")
+        #expect(request.startImmediately == false)
     }
 
     @Test func externalTorrentFileOpenPrefillsAddLinkSheet() {
@@ -1223,6 +1284,33 @@ struct MainWindowViewModelTests {
         #expect(viewModel.transferActionStatusMessage == "Forced start requested.")
     }
 
+    @Test func forceStartFallbackUsesCompletionStateWhenRawProgressIsMalformed() async {
+        let completed = TorrentSnapshot(
+            id: TorrentID(rawValue: "btih:completed-nan"),
+            name: "Completed",
+            progress: .nan,
+            state: .stoppedUploading,
+            sizeBytes: 4_096,
+            downloadRateBytesPerSecond: 0,
+            uploadRateBytesPerSecond: 0,
+            ratio: 0,
+            eta: nil,
+            category: "",
+            tags: [],
+            trackers: []
+        )
+        let viewModel = MainWindowViewModel(
+            torrentListService: InMemoryTorrentListService(snapshots: [completed])
+        )
+        viewModel.selectedTorrentID = completed.id
+
+        await viewModel.forceStartSelectedTorrents()
+        await viewModel.recheckSelectedTorrents()
+
+        #expect(viewModel.torrents.first?.state == .checkingUploading)
+        #expect(viewModel.torrents.first?.queue.isForcedStart == true)
+    }
+
     @Test func speedLimitSheetSeedsFromSelectionAndAppliesKiBValues() async {
         var first = makeSnapshot(id: "first", name: "First")
         first.limits = TorrentLimitsSnapshot(
@@ -1279,6 +1367,24 @@ struct MainWindowViewModelTests {
         #expect(updated?.shareRules.ratioLimit == 3.5)
         #expect(updated?.shareRules.seedingTimeLimit == 7_200)
         #expect(updated?.shareRules.stopCondition == .remove)
+    }
+
+    @Test func shareLimitSheetHandlesNonFinitePersistedSeedingTime() async {
+        var first = makeSnapshot(id: "first", name: "First")
+        first.shareRules = TorrentShareRuleSnapshot(
+            ratioLimit: nil,
+            seedingTimeLimit: .infinity,
+            stopCondition: .pause
+        )
+        let viewModel = MainWindowViewModel(
+            torrentListService: InMemoryTorrentListService(snapshots: [first])
+        )
+        viewModel.selectedTorrentID = first.id
+
+        viewModel.presentShareRulesForSelectedTorrents()
+
+        #expect(viewModel.pendingSeedingTimeLimitMinutes == "")
+        #expect(viewModel.pendingStopCondition == .pause)
     }
 
     @Test func invalidTransferRuleSheetInputKeepsSheetOpenAndDoesNotMutate() async {
@@ -1538,6 +1644,45 @@ struct MainWindowViewModelTests {
 
         viewModel.selectedTorrentID = torrent.id
         #expect(viewModel.canPauseSelectedTorrent)
+    }
+
+    @Test func liveStatusRefreshPersistsMergedSnapshotMetadata() async throws {
+        let context = try makeContext()
+        let store = DownloadRecordStore(modelContext: context)
+        var persisted = makeSnapshot(
+            id: "btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbc",
+            name: "Persisted",
+            savePath: "/Downloads/Preserved",
+            category: "Linux",
+            tags: ["iso", "nightly"]
+        )
+        persisted.files = [
+            TorrentFileSnapshot(path: "images/install.iso", sizeBytes: 1_024, progress: 0.25, priority: .normal)
+        ]
+        try store.upsert(persisted, magnetURI: nil, savePath: "/Downloads/Preserved")
+
+        let live = makeSnapshot(
+            id: persisted.id.rawValue,
+            name: "Live Name",
+            progress: 0.5,
+            state: .downloading,
+            savePath: nil
+        )
+        let engine = RecordingMainWindowTorrentEngine(refreshedSnapshots: [live])
+        let viewModel = MainWindowViewModel(
+            torrentListService: InMemoryTorrentListService(snapshots: [persisted]),
+            torrentEngine: engine,
+            downloadRecordStore: store
+        )
+
+        try await viewModel.refreshActiveTorrentStatuses()
+
+        let restored = try #require(try store.fetchSnapshots().first)
+        #expect(restored.name == "Live Name")
+        #expect(restored.savePath == "/Downloads/Preserved")
+        #expect(restored.category == "Linux")
+        #expect(restored.tags == ["iso", "nightly"])
+        #expect(restored.files.map(\.path) == ["images/install.iso"])
     }
 
     @Test func liveStatusRefreshClearsForcedQueueStateForStoppedSnapshots() async throws {
@@ -1994,6 +2139,31 @@ struct MainWindowViewModelTests {
         ])
     }
 
+    @Test func removeSelectedTorrentFinalizesEarlierSuccessWhenLaterEngineRemovalFails() async {
+        let snapshots = TorrentSnapshot.previewTorrents
+        let engine = RecordingMainWindowTorrentEngine(
+            initialSnapshots: snapshots,
+            refreshedSnapshots: snapshots,
+            failingRemovalIDs: [snapshots[0].id]
+        )
+        let viewModel = MainWindowViewModel(
+            torrentListService: InMemoryTorrentListService(snapshots: snapshots),
+            torrentEngine: engine
+        )
+        viewModel.selectedTorrentIDs = Set(snapshots.map(\.id))
+        try? await viewModel.refreshActiveTorrentStatuses()
+
+        await viewModel.removeSelectedTorrent(deletingFiles: false)
+
+        #expect(viewModel.torrents.map(\.id) == [snapshots[0].id])
+        #expect(viewModel.summary.torrentCount == 1)
+        #expect(viewModel.removeTorrentErrorMessage != nil)
+        #expect(await engine.recordedRemovalRequests() == [
+            RemovalRequest(id: snapshots[1].id, deletingFiles: false),
+            RemovalRequest(id: snapshots[0].id, deletingFiles: false)
+        ])
+    }
+
     @Test func staleStatusEventAfterRemovalDoesNotReinsertOrPersistTorrent() async throws {
         let context = try makeContext()
         let store = DownloadRecordStore(modelContext: context)
@@ -2158,6 +2328,7 @@ private actor RecordingMainWindowTorrentEngine: TorrentEngineServicing {
     private var snapshotsByID: [TorrentID: TorrentSnapshot]
     private var refreshedSnapshots: [TorrentSnapshot]
     private var missingRemovalIDs: Set<TorrentID>
+    private var failingRemovalIDs: Set<TorrentID>
     private var failingStartIDs: Set<TorrentID>
     private var failingStopIDs: Set<TorrentID>
     private var removalRequests: [RemovalRequest] = []
@@ -2176,6 +2347,7 @@ private actor RecordingMainWindowTorrentEngine: TorrentEngineServicing {
         initialSnapshots: [TorrentSnapshot] = [],
         refreshedSnapshots: [TorrentSnapshot] = [],
         missingRemovalIDs: Set<TorrentID> = [],
+        failingRemovalIDs: Set<TorrentID> = [],
         failingStartIDs: Set<TorrentID> = [],
         failingStopIDs: Set<TorrentID> = [],
         torrentFileAddDelaysNanoseconds: [UInt64] = [],
@@ -2184,6 +2356,7 @@ private actor RecordingMainWindowTorrentEngine: TorrentEngineServicing {
         snapshotsByID = Dictionary(uniqueKeysWithValues: initialSnapshots.map { ($0.id, $0) })
         self.refreshedSnapshots = refreshedSnapshots
         self.missingRemovalIDs = missingRemovalIDs
+        self.failingRemovalIDs = failingRemovalIDs
         self.failingStartIDs = failingStartIDs
         self.failingStopIDs = failingStopIDs
         self.torrentFileAddDelaysNanoseconds = torrentFileAddDelaysNanoseconds
@@ -2257,7 +2430,7 @@ private actor RecordingMainWindowTorrentEngine: TorrentEngineServicing {
         }
 
         _ = try updateSnapshot(id: id) { snapshot in
-            snapshot.state = snapshot.progress >= 1 ? .uploading : .downloading
+            snapshot.state = snapshot.isDone ? .uploading : .downloading
             snapshot.queue.isForcedStart = false
         }
     }
@@ -2269,7 +2442,7 @@ private actor RecordingMainWindowTorrentEngine: TorrentEngineServicing {
         }
 
         _ = try updateSnapshot(id: id) { snapshot in
-            snapshot.state = snapshot.progress >= 1 ? .stoppedUploading : .stoppedDownloading
+            snapshot.state = snapshot.isDone ? .stoppedUploading : .stoppedDownloading
             snapshot.downloadRateBytesPerSecond = 0
             snapshot.uploadRateBytesPerSecond = 0
             snapshot.queue.isForcedStart = false
@@ -2279,7 +2452,7 @@ private actor RecordingMainWindowTorrentEngine: TorrentEngineServicing {
     func forceStartTorrent(id: TorrentID) async throws -> TorrentSnapshot {
         workflowCommands.append(.forceStart(id))
         return try updateSnapshot(id: id) { snapshot in
-            snapshot.state = snapshot.progress >= 1 ? .forcedUploading : .forcedDownloading
+            snapshot.state = snapshot.isDone ? .forcedUploading : .forcedDownloading
             snapshot.queue.isForcedStart = true
         }
     }
@@ -2288,6 +2461,9 @@ private actor RecordingMainWindowTorrentEngine: TorrentEngineServicing {
         removalRequests.append(RemovalRequest(id: id, deletingFiles: deletingFiles))
         if missingRemovalIDs.contains(id) {
             throw TorrentEngineError.rejected(.missingTorrent(id))
+        }
+        if failingRemovalIDs.contains(id) {
+            throw TorrentEngineError.unimplemented
         }
 
         snapshotsByID[id] = nil
@@ -2310,7 +2486,7 @@ private actor RecordingMainWindowTorrentEngine: TorrentEngineServicing {
     func forceRecheckTorrent(id: TorrentID) async throws -> TorrentSnapshot {
         workflowCommands.append(.recheck(id))
         return try updateSnapshot(id: id) { snapshot in
-            snapshot.state = snapshot.progress >= 1 ? .checkingUploading : .checkingDownloading
+            snapshot.state = snapshot.isDone ? .checkingUploading : .checkingDownloading
             snapshot.downloadRateBytesPerSecond = 0
             snapshot.uploadRateBytesPerSecond = 0
         }

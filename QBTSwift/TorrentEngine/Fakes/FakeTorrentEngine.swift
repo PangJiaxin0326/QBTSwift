@@ -65,7 +65,7 @@ actor FakeTorrentEngine: TorrentEngineServicing {
     }
 
     func addTorrentFile(_ request: AddTorrentFileEngineRequest) async throws -> TorrentSnapshot {
-        let id = TorrentID(rawValue: "file:\(request.fileURL.standardizedFileURL.path.lowercased())")
+        let id = TorrentID(rawValue: "file:\(request.fileURL.standardizedFileURL.path)")
 
         guard torrentsByID[id] == nil else {
             try reject(.duplicate(id))
@@ -96,9 +96,9 @@ actor FakeTorrentEngine: TorrentEngineServicing {
 
     func startTorrent(id: TorrentID) async throws {
         var snapshot = try requireSnapshot(for: id)
-        snapshot.state = snapshot.progress >= 1 ? .uploading : .downloading
-        snapshot.downloadRateBytesPerSecond = snapshot.progress >= 1 ? 0 : 1_024_000
-        snapshot.uploadRateBytesPerSecond = snapshot.progress >= 1 ? 256_000 : 0
+        snapshot.state = snapshot.isDone ? .uploading : .downloading
+        snapshot.downloadRateBytesPerSecond = snapshot.isDone ? 0 : 1_024_000
+        snapshot.uploadRateBytesPerSecond = snapshot.isDone ? 256_000 : 0
         snapshot.queue.isForcedStart = false
         torrentsByID[id] = snapshot
         publish(.started(snapshot))
@@ -107,8 +107,8 @@ actor FakeTorrentEngine: TorrentEngineServicing {
     func forceStartTorrent(id: TorrentID) async throws -> TorrentSnapshot {
         var snapshot = try requireSnapshot(for: id)
         snapshot.state = forcedStartState(for: snapshot)
-        snapshot.downloadRateBytesPerSecond = snapshot.progress >= 1 ? 0 : 1_024_000
-        snapshot.uploadRateBytesPerSecond = snapshot.progress >= 1 ? 256_000 : 0
+        snapshot.downloadRateBytesPerSecond = snapshot.isDone ? 0 : 1_024_000
+        snapshot.uploadRateBytesPerSecond = snapshot.isDone ? 256_000 : 0
         snapshot.queue.isForcedStart = true
         torrentsByID[id] = snapshot
         publish(.started(snapshot))
@@ -117,7 +117,7 @@ actor FakeTorrentEngine: TorrentEngineServicing {
 
     func stopTorrent(id: TorrentID) async throws {
         var snapshot = try requireSnapshot(for: id)
-        snapshot.state = snapshot.progress >= 1 ? .stoppedUploading : .stoppedDownloading
+        snapshot.state = snapshot.isDone ? .stoppedUploading : .stoppedDownloading
         snapshot.downloadRateBytesPerSecond = 0
         snapshot.uploadRateBytesPerSecond = 0
         snapshot.queue.isForcedStart = false
@@ -148,7 +148,7 @@ actor FakeTorrentEngine: TorrentEngineServicing {
 
     func forceRecheckTorrent(id: TorrentID) async throws -> TorrentSnapshot {
         try updateSnapshot(id: id) { snapshot in
-            snapshot.state = snapshot.progress >= 1 ? .checkingUploading : .checkingDownloading
+            snapshot.state = snapshot.isDone ? .checkingUploading : .checkingDownloading
             snapshot.downloadRateBytesPerSecond = 0
             snapshot.uploadRateBytesPerSecond = 0
         }
@@ -316,7 +316,7 @@ actor FakeTorrentEngine: TorrentEngineServicing {
     }
 
     private func forcedStartState(for snapshot: TorrentSnapshot) -> TorrentState {
-        if snapshot.progress >= 1 {
+        if snapshot.isDone {
             return .forcedUploading
         }
         if snapshot.sizeBytes == 0 || snapshot.state == .downloadingMetadata || snapshot.state == .forcedDownloadingMetadata {

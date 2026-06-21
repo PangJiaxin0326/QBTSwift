@@ -837,26 +837,13 @@ bool PayloadIsComplete(JSONObject const& payload) {
     return BoolValue(payload, "is_seed") || (totalWanted > 0 && totalDone >= totalWanted);
 }
 
-void MarkPayloadCompletedStopped(JSONObject& payload) {
-    MarkPayloadPaused(payload);
+void MarkPayloadCompleted(JSONObject& payload) {
     Set(payload, "progress", 1.0);
     Set(payload, "download_rate", 0);
-    Set(payload, "upload_rate", 0);
-    Set(payload, "num_peers", 0);
-    Set(payload, "num_seeds", 0);
-    Set(payload, "state", "completed");
     Set(payload, "is_seed", true);
-}
-
-bool StopCompletedTorrentIfNeeded(lt::torrent_handle const& handle,
-                                  JSONObject& payload) {
-    if (!PayloadIsComplete(payload)) {
-        return false;
+    if (StringValue(payload, "state").empty()) {
+        Set(payload, "state", "completed");
     }
-
-    PauseTorrent(handle);
-    MarkPayloadCompletedStopped(payload);
-    return true;
 }
 
 std::optional<lt::tcp::endpoint> EndpointFromPeer(std::string const& peer) {
@@ -1095,7 +1082,7 @@ JSONArray DownloadMagnetNative(std::string const& magnet,
                     AppendEvent(events, "metadata_received", StatusPayload(handle));
                 } else if (lt::alert_cast<lt::torrent_finished_alert>(alert) != nullptr) {
                     JSONObject payload = StatusPayload(handle);
-                    StopCompletedTorrentIfNeeded(handle, payload);
+                    MarkPayloadCompleted(payload);
                     AppendEvent(events, "finished", std::move(payload));
                     return events;
                 } else {
@@ -1118,7 +1105,8 @@ JSONArray DownloadMagnetNative(std::string const& magnet,
                     return events;
                 }
 
-                if (StopCompletedTorrentIfNeeded(handle, payload)) {
+                if (PayloadIsComplete(payload)) {
+                    MarkPayloadCompleted(payload);
                     AppendEvent(events, "finished", std::move(payload));
                     return events;
                 }
@@ -1199,7 +1187,8 @@ JSONArray DownloadTorrentFileNative(std::filesystem::path const& torrentFile,
 
     JSONObject payload = StatusPayload(handle);
     AppendEvent(events, "metadata_received", payload);
-    if (StopCompletedTorrentIfNeeded(handle, payload)) {
+    if (PayloadIsComplete(payload)) {
+        MarkPayloadCompleted(payload);
         AppendEvent(events, "finished", std::move(payload));
         return events;
     }
@@ -1225,14 +1214,13 @@ JSONArray ActiveTorrentStatusesNative() {
         }
 
         JSONObject payload = StatusPayload(handle);
-        if (StopCompletedTorrentIfNeeded(handle, payload)) {
-            AppendEvent(events, "status", std::move(payload));
-        } else if (BoolValue(payload, "is_paused")) {
-            MarkPayloadPaused(payload);
-            AppendEvent(events, "status", std::move(payload));
-        } else {
-            AppendEvent(events, "status", std::move(payload));
+        if (PayloadIsComplete(payload)) {
+            MarkPayloadCompleted(payload);
         }
+        if (BoolValue(payload, "is_paused")) {
+            MarkPayloadPaused(payload);
+        }
+        AppendEvent(events, "status", std::move(payload));
         ++iterator;
     }
 
@@ -1249,14 +1237,6 @@ JSONArray SetTorrentPausedNative(std::string const& infoHash, bool paused) {
     }
 
     lt::torrent_handle handle = *handleIterator;
-    if (!paused) {
-        JSONObject payload = StatusPayload(handle);
-        if (StopCompletedTorrentIfNeeded(handle, payload)) {
-            JSONArray events;
-            AppendEvent(events, "finished", std::move(payload));
-            return events;
-        }
-    }
 
     if (paused) {
         PauseTorrent(handle);
@@ -1290,13 +1270,6 @@ JSONArray ForceStartTorrentNative(std::string const& infoHash) {
     }
 
     lt::torrent_handle handle = *handleIterator;
-    JSONObject completedPayload = StatusPayload(handle);
-    if (StopCompletedTorrentIfNeeded(handle, completedPayload)) {
-        JSONArray events;
-        AppendEvent(events, "finished", std::move(completedPayload));
-        return events;
-    }
-
     StartTorrent(handle, true);
 
     JSONObject payload = StatusPayload(handle);

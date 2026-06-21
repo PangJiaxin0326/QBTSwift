@@ -28,7 +28,7 @@ struct SessionSummary: Equatable, Sendable {
     init(torrents: [TorrentSnapshot]) {
         torrentCount = torrents.count
         activeCount = torrents.filter(\.hasTransferActivity).count
-        downloadRateBytesPerSecond = torrents.reduce(0) { $0 + $1.downloadRateBytesPerSecond }
-        uploadRateBytesPerSecond = torrents.reduce(0) { $0 + $1.uploadRateBytesPerSecond }
+        downloadRateBytesPerSecond = ByteCount.saturatingNonNegativeSum(torrents.map(\.downloadRateBytesPerSecond))
+        uploadRateBytesPerSecond = ByteCount.saturatingNonNegativeSum(torrents.map(\.uploadRateBytesPerSecond))
     }
 }

@@ -54,7 +54,53 @@ struct LibtorrentTorrentEngineTests {
         #expect(snapshot.resumeData == resumeData)
     }
 
-    @Test func mapperStopsCompletedSeedTraffic() throws {
+    @Test func mapperIgnoresNegativeCompletedBytesForETA() throws {
+        let snapshot = try #require(LibtorrentEventMapper.snapshot(
+            from: LibtorrentDownloadEvent(
+                event: .status,
+                name: "Invalid Counters",
+                progress: nil,
+                downloadRate: 1,
+                uploadRate: 0,
+                totalDone: -1,
+                totalWanted: Int64.max,
+                state: "downloading",
+                isSeed: false,
+                isPaused: false,
+                hasMetadata: true,
+                infoHash: "edededededededededededededededededededed"
+            ),
+            fallback: nil
+        ))
+
+        #expect(snapshot.progress == 0)
+        #expect(snapshot.eta == nil)
+    }
+
+    @Test func mapperPreservesFileFallbackIdentifierCase() throws {
+        let torrentFile = URL(fileURLWithPath: "/tmp/CaseSensitive/File.TORRENT")
+        let savePath = URL(fileURLWithPath: "/tmp/QBTSwiftCaseSensitive", isDirectory: true)
+        let snapshot = try #require(LibtorrentEventMapper.snapshot(
+            from: LibtorrentDownloadEvent(
+                event: .status,
+                name: "Case Sensitive File",
+                progress: 0,
+                downloadRate: 0,
+                uploadRate: 0,
+                totalDone: 0,
+                totalWanted: 0,
+                state: "downloading",
+                isSeed: false,
+                isPaused: false,
+                hasMetadata: false
+            ),
+            fallback: .file(AddTorrentFileEngineRequest(fileURL: torrentFile, saveDirectory: savePath))
+        ))
+
+        #expect(snapshot.id.rawValue == "file:\(torrentFile.standardizedFileURL.path)")
+    }
+
+    @Test func mapperPreservesActiveCompletedSeedTraffic() throws {
         let uploading = try #require(LibtorrentEventMapper.snapshot(
             from: LibtorrentDownloadEvent(
                 event: .status,
@@ -90,11 +136,94 @@ struct LibtorrentTorrentEngineTests {
             fallback: nil
         ))
 
-        #expect(uploading.state == .stoppedUploading)
+        #expect(uploading.state == .uploading)
         #expect(uploading.downloadRateBytesPerSecond == 0)
-        #expect(uploading.uploadRateBytesPerSecond == 0)
-        #expect(stalled.state == .stoppedUploading)
+        #expect(uploading.uploadRateBytesPerSecond == 512)
+        #expect(stalled.state == .stalledUploading)
         #expect(stalled.uploadRateBytesPerSecond == 0)
+    }
+
+    @Test func mapperClampsMalformedNegativeTransferRates() throws {
+        let snapshot = try #require(LibtorrentEventMapper.snapshot(
+            from: LibtorrentDownloadEvent(
+                event: .status,
+                name: "Malformed Rates",
+                progress: 0.5,
+                downloadRate: -10,
+                uploadRate: -20,
+                totalDone: 50,
+                totalWanted: 100,
+                state: "downloading",
+                isSeed: false,
+                isPaused: false,
+                hasMetadata: true,
+                infoHash: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                endpoint: "127.0.0.1:6881"
+            ),
+            fallback: nil
+        ))
+
+        #expect(snapshot.downloadRateBytesPerSecond == 0)
+        #expect(snapshot.uploadRateBytesPerSecond == 0)
+        #expect(snapshot.state == TorrentState.stalledDownloading)
+        #expect(snapshot.peers.first?.downloadRateBytesPerSecond == 0)
+        #expect(snapshot.peers.first?.uploadRateBytesPerSecond == 0)
+    }
+
+    @Test func mapperClampsMalformedNegativeFileSizes() throws {
+        let snapshot = try #require(LibtorrentEventMapper.snapshot(
+            from: LibtorrentDownloadEvent(
+                event: .status,
+                name: "Malformed Files",
+                progress: 0.5,
+                downloadRate: 0,
+                uploadRate: 0,
+                totalDone: 50,
+                totalWanted: 100,
+                state: "downloading",
+                isSeed: false,
+                isPaused: false,
+                hasMetadata: true,
+                infoHash: "efefefefefefefefefefefefefefefefefefefef",
+                files: [
+                    LibtorrentFileEvent(
+                        path: "bad.bin",
+                        sizeBytes: -1,
+                        completedBytes: -1,
+                        progress: nil,
+                        priority: "normal"
+                    )
+                ]
+            ),
+            fallback: nil
+        ))
+
+        #expect(snapshot.files.first?.sizeBytes == 0)
+        #expect(snapshot.files.first?.progress == 0.5)
+        #expect(snapshot.originalSizeBytes == 100)
+    }
+
+    @Test func mapperTreatsCompleteDownloadingStateAsUploadingState() throws {
+        let snapshot = try #require(LibtorrentEventMapper.snapshot(
+            from: LibtorrentDownloadEvent(
+                event: .finished,
+                name: "Just Finished",
+                progress: 1,
+                downloadRate: 0,
+                uploadRate: 0,
+                totalDone: 1_000,
+                totalWanted: 1_000,
+                state: "downloading",
+                isSeed: true,
+                isPaused: false,
+                hasMetadata: true,
+                infoHash: "fdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfd"
+            ),
+            fallback: nil
+        ))
+
+        #expect(snapshot.progress == 1)
+        #expect(snapshot.state == .stalledUploading)
     }
 
     @Test func mapperPreservesForcedStartAndPausedAutoManagedState() throws {
@@ -643,6 +772,21 @@ struct LibtorrentTorrentEngineTests {
         #expect(payload.connectionSpeed == 45)
         #expect(payload.requestQueueSize == 900)
         #expect(payload.dhtBootstrapNodes == "node.example:6881")
+    }
+
+    @Test func sessionSpeedSettingsClampBeforeBridgeIntegerConversion() {
+        var preferences = AppPreferences.defaults(downloadsDirectory: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true))
+        preferences.speed.downloadLimitKiBPerSecond = Int.max
+        preferences.speed.uploadLimitKiBPerSecond = Int.max
+        preferences.speed.alternativeDownloadLimitKiBPerSecond = Int.max
+        preferences.speed.alternativeUploadLimitKiBPerSecond = Int.max
+
+        let settings = TorrentSessionSettings(preferences: preferences)
+
+        #expect(settings.speed.downloadLimitBytesPerSecond == Int(Int32.max))
+        #expect(settings.speed.uploadLimitBytesPerSecond == Int(Int32.max))
+        #expect(settings.speed.alternativeDownloadLimitBytesPerSecond == Int(Int32.max))
+        #expect(settings.speed.alternativeUploadLimitBytesPerSecond == Int(Int32.max))
     }
 
     @Test func downloaderUsesSchedulerActiveAlternativeSpeedLimits() throws {

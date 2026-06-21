@@ -14,8 +14,25 @@ struct WatchedTorrentAddOptions: Codable, Hashable, Sendable {
     ) {
         self.saveDirectory = saveDirectory
         self.category = category
-        self.tags = tags
+        self.tags = TagListFormatter.normalizedTags(from: tags)
         self.startImmediately = startImmediately
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case saveDirectory
+        case category
+        case tags
+        case startImmediately
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            saveDirectory: try container.decode(URL.self, forKey: .saveDirectory),
+            category: try container.decodeIfPresent(String.self, forKey: .category) ?? "",
+            tags: try container.decodeIfPresent(Set<String>.self, forKey: .tags) ?? [],
+            startImmediately: try container.decodeIfPresent(Bool.self, forKey: .startImmediately) ?? true
+        )
     }
 }
 
@@ -40,7 +57,7 @@ struct WatchedFolderRule: Codable, Hashable, Identifiable, Sendable {
 
     var tags: Set<String> {
         get { addOptions.tags }
-        set { addOptions.tags = newValue }
+        set { addOptions.tags = TagListFormatter.normalizedTags(from: newValue) }
     }
 
     var startImmediately: Bool {

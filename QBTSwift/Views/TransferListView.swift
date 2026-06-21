@@ -72,7 +72,10 @@ struct TransferListView: View {
                 if visibleColumns.contains(.downloadSpeed) {
                     TableColumn("Down Speed", value: \TorrentSnapshot.downloadRateBytesPerSecond) { torrent in
                         actionCell(for: torrent) {
-                            rateText(torrent.downloadRateBytesPerSecond, isUseful: torrent.isDone == false)
+                            rateText(
+                                torrent.downloadRateBytesPerSecond,
+                                isUseful: torrent.state.isDownloading || torrent.downloadRateBytesPerSecond > 0
+                            )
                         }
                     }
                     .width(min: 100, ideal: 120)
@@ -81,7 +84,10 @@ struct TransferListView: View {
                 if visibleColumns.contains(.uploadSpeed) {
                     TableColumn("Up Speed", value: \TorrentSnapshot.uploadRateBytesPerSecond) { torrent in
                         actionCell(for: torrent) {
-                            rateText(torrent.uploadRateBytesPerSecond, isUseful: torrent.isDone == false)
+                            rateText(
+                                torrent.uploadRateBytesPerSecond,
+                                isUseful: torrent.state.isUploading || torrent.uploadRateBytesPerSecond > 0
+                            )
                         }
                     }
                     .width(min: 100, ideal: 120)
@@ -124,7 +130,8 @@ struct TransferListView: View {
                 if visibleColumns.contains(.tags) {
                     TableColumn("Tags") { torrent in
                         actionCell(for: torrent) {
-                            Text(torrent.tags.sorted().joined(separator: ", "))
+                            let tags = TagListFormatter.displayText(from: torrent.tags)
+                            Text(tags.isEmpty ? "None" : tags)
                                 .foregroundStyle(torrent.tags.isEmpty ? .secondary : .primary)
                                 .lineLimit(1)
                         }
@@ -153,6 +160,10 @@ struct TransferListView: View {
             return "xmark.circle"
         }
 
+        if torrent.state.isUploading {
+            return torrent.state.systemImage
+        }
+
         if torrent.isDone {
             return "checkmark.circle"
         }
@@ -173,7 +184,9 @@ struct TransferListView: View {
     }
 
     private func statusText(for torrent: TorrentSnapshot) -> String {
-        torrent.isDone ? TorrentState.stoppedUploading.displayName : torrent.state.displayName
+        torrent.isDone && torrent.state.isUploading == false
+            ? TorrentState.stoppedUploading.displayName
+            : torrent.state.displayName
     }
 
     @ViewBuilder

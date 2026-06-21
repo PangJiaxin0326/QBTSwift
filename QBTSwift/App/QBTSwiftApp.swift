@@ -56,8 +56,12 @@ struct QBTSwiftApp: App {
         do {
             return try PersistenceConfiguration.makeModelContainer(configuration: configuration)
         } catch {
-            assertionFailure("Failed to create SwiftData model container: \(error)")
-            return try! PersistenceConfiguration.makeModelContainer(configuration: .inMemory)
+            let primaryError = error
+            do {
+                return try PersistenceConfiguration.makeModelContainer(configuration: .inMemory)
+            } catch {
+                fatalError("Failed to create SwiftData model container: \(primaryError); in-memory fallback failed: \(error)")
+            }
         }
     }
 }

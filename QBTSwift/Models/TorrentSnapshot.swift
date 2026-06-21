@@ -34,11 +34,11 @@ struct TorrentSnapshot: Identifiable, Hashable, Sendable {
     var resumeData: Data?
 
     var completedBytes: Int64 {
-        guard progress.isFinite, originalSizeBytes > 0 else {
+        guard originalSizeBytes > 0 else {
             return 0
         }
 
-        return Int64((Double(originalSizeBytes) * displayProgress).rounded())
+        return Self.roundedCompletedBytes(totalBytes: originalSizeBytes, progress: displayProgress)
     }
 
     var remainingBytes: Int64 {
@@ -50,9 +50,7 @@ struct TorrentSnapshot: Identifiable, Hashable, Sendable {
             return sizeBytes
         }
 
-        return files.reduce(Int64(0)) { total, file in
-            total + max(0, file.sizeBytes)
-        }
+        return ByteCount.saturatingNonNegativeSum(files.map(\.sizeBytes))
     }
 
     var displayProgress: Double {
@@ -60,7 +58,7 @@ struct TorrentSnapshot: Identifiable, Hashable, Sendable {
     }
 
     var isDone: Bool {
-        state == .stoppedUploading || normalizedProgress >= 1 || filesAreComplete
+        state.isCompleted || normalizedProgress >= 1 || filesAreComplete
     }
 
     var isErrored: Bool {
@@ -105,6 +103,23 @@ struct TorrentSnapshot: Identifiable, Hashable, Sendable {
         }
     }
 
+    private static func roundedCompletedBytes(totalBytes: Int64, progress: Double) -> Int64 {
+        if progress <= 0 {
+            return 0
+        }
+
+        if progress >= 1 {
+            return totalBytes
+        }
+
+        let completedBytes = (Double(totalBytes) * progress).rounded()
+        if completedBytes >= Double(Int64.max) {
+            return Int64.max
+        }
+
+        return Int64(completedBytes)
+    }
+
     init(
         id: TorrentID,
         name: String,
@@ -139,7 +154,7 @@ struct TorrentSnapshot: Identifiable, Hashable, Sendable {
         self.eta = eta
         self.savePath = savePath
         self.category = category
-        self.tags = tags
+        self.tags = TagListFormatter.normalizedTags(from: tags)
         self.trackers = trackers
         self.files = files
         self.peers = peers

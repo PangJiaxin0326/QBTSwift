@@ -49,7 +49,7 @@ struct DownloadPreferences: Equatable, Sendable {
         self.defaultSavePath = defaultSavePath
         self.startTransfersAfterAdding = startTransfersAfterAdding
         self.defaultCategory = defaultCategory
-        self.defaultTags = defaultTags
+        self.defaultTags = TagListFormatter.normalizedTags(from: defaultTags)
         self.watchedFolders = watchedFolders
     }
 }
@@ -518,10 +518,10 @@ struct TorrentSessionSpeedSettings: Equatable, Sendable {
     }
 
     init(preferences: SpeedPreferences) {
-        downloadLimitBytesPerSecond = preferences.downloadLimitKiBPerSecond * 1024
-        uploadLimitBytesPerSecond = preferences.uploadLimitKiBPerSecond * 1024
-        alternativeDownloadLimitBytesPerSecond = preferences.alternativeDownloadLimitKiBPerSecond * 1024
-        alternativeUploadLimitBytesPerSecond = preferences.alternativeUploadLimitKiBPerSecond * 1024
+        downloadLimitBytesPerSecond = Self.bytesPerSecond(fromKiBPerSecond: preferences.downloadLimitKiBPerSecond)
+        uploadLimitBytesPerSecond = Self.bytesPerSecond(fromKiBPerSecond: preferences.uploadLimitKiBPerSecond)
+        alternativeDownloadLimitBytesPerSecond = Self.bytesPerSecond(fromKiBPerSecond: preferences.alternativeDownloadLimitKiBPerSecond)
+        alternativeUploadLimitBytesPerSecond = Self.bytesPerSecond(fromKiBPerSecond: preferences.alternativeUploadLimitKiBPerSecond)
         isAlternativeLimitEnabled = preferences.isAlternativeLimitEnabled
         scheduler = preferences.scheduler
         limitUTPRate = preferences.limitUTPRate
@@ -531,12 +531,17 @@ struct TorrentSessionSpeedSettings: Equatable, Sendable {
 
     static let defaults = TorrentSessionSpeedSettings(preferences: .defaults)
 
-    var effectiveDownloadLimitBytesPerSecond: Int {
-        isAlternativeLimitEnabled ? alternativeDownloadLimitBytesPerSecond : downloadLimitBytesPerSecond
-    }
+    private static func bytesPerSecond(fromKiBPerSecond value: Int) -> Int {
+        guard value > 0 else {
+            return 0
+        }
 
-    var effectiveUploadLimitBytesPerSecond: Int {
-        isAlternativeLimitEnabled ? alternativeUploadLimitBytesPerSecond : uploadLimitBytesPerSecond
+        let maximumBridgeValue = Int(Int32.max)
+        guard value <= maximumBridgeValue / 1_024 else {
+            return maximumBridgeValue
+        }
+
+        return value * 1_024
     }
 }
 

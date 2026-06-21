@@ -208,6 +208,28 @@ struct FeatureFallbackServicesTests {
         try await service.validate([validRule, disabledMissingRule])
     }
 
+    @Test func watchedFolderRuleDecodingNormalizesTags() throws {
+        let ruleID = UUID()
+        let payload = """
+        {
+          "id": "\(ruleID.uuidString)",
+          "folderURL": "file:///tmp/Watch",
+          "isEnabled": true,
+          "isRecursive": false,
+          "addOptions": {
+            "saveDirectory": "file:///tmp/Downloads",
+            "category": "Auto",
+            "tags": [" rss ", " ", "auto"],
+            "startImmediately": true
+          }
+        }
+        """
+
+        let rule = try JSONDecoder().decode(WatchedFolderRule.self, from: Data(payload.utf8))
+
+        #expect(rule.tags == ["auto", "rss"])
+    }
+
     @Test func rssParserAndAutoDownloadRuleMapMatchingArticlesToAddRequests() throws {
         let xml = """
         <rss><channel>
@@ -313,6 +335,38 @@ struct FeatureFallbackServicesTests {
         #expect(FileManager.default.fileExists(atPath: output.path))
     }
 
+    @Test func torrentCreatorPreservesNestedMultiFilePaths() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let album = root.appending(path: "Album", directoryHint: .isDirectory)
+        let discOne = album.appending(path: "Disc1", directoryHint: .isDirectory)
+        let discTwo = album.appending(path: "Disc2", directoryHint: .isDirectory)
+        let firstTrack = discOne.appending(path: "one.bin")
+        let secondTrack = discTwo.appending(path: "one.bin")
+        try FileManager.default.createDirectory(at: discOne, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: discTwo, withIntermediateDirectories: true)
+        try Data("1111".utf8).write(to: firstTrack)
+        try Data("2222".utf8).write(to: secondTrack)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let created = try TorrentCreatorService().create(
+            TorrentCreatorRequest(
+                sourceFiles: [secondTrack, firstTrack],
+                announceURLs: [URL(string: "https://tracker.example/announce")!],
+                webSeedURLs: [],
+                pieceSize: 4,
+                isPrivate: false,
+                outputURL: nil
+            )
+        )
+        let text = String(decoding: created.bencodedData, as: UTF8.self)
+
+        #expect(created.name == "Album")
+        #expect(created.totalSizeBytes == 8)
+        #expect(created.pieceCount == 2)
+        #expect(text.contains("4:pathl5:Disc17:one.binee"))
+        #expect(text.contains("4:pathl5:Disc27:one.binee"))
+    }
+
     @Test func importPackagingWebUIDecisionAndAdvancedDiffsAreExplicit() {
         let defaults = AppPreferences.defaults(downloadsDirectory: URL(fileURLWithPath: "/Default", isDirectory: true))
         let imported = QBittorrentSettingsImporter().importPreferences(
@@ -335,6 +389,20 @@ struct FeatureFallbackServicesTests {
         #expect(imported.network.useProxy)
         #expect(imported.network.proxyHost == "127.0.0.1")
         #expect(imported.network.proxyPort == 9050)
+
+        let malformedImport = QBittorrentSettingsImporter().importPreferences(
+            from: Data(
+                """
+                Network\\Proxy\\Port=-1
+                BitTorrent\\Session\\Port=70000
+                BitTorrent\\Session\\MaxConnections=0
+                """.utf8
+            ),
+            defaults: defaults
+        )
+        #expect(malformedImport.network.proxyPort == defaults.network.proxyPort)
+        #expect(malformedImport.network.listenPort == defaults.network.listenPort)
+        #expect(malformedImport.advanced.maximumConnections == defaults.advanced.maximumConnections)
 
         let report = PackagingReadinessAuditor().audit(
             entitlements: [

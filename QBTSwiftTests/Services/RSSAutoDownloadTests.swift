@@ -61,6 +61,20 @@ struct RSSAutoDownloadRuleTests {
         #expect(rejecting.matches(article(title: "Fedora"), feedURL: feedURL) == false)
     }
 
+    @Test func whitespaceOnlyFilterClausesAreIgnored() {
+        let feedURL = URL(string: "https://example.invalid/linux.xml")!
+        let options = RSSAutoDownloadAddOptions(savePath: "/Downloads")
+        let rule = RSSAutoDownloadRule(
+            name: "Whitespace",
+            mustContain: "   ",
+            mustNotContain: " \n\t ",
+            affectedFeedURLs: [feedURL],
+            addOptions: options
+        )
+
+        #expect(rule.matches(article(title: "Fedora"), feedURL: feedURL))
+    }
+
     @Test func smartEpisodeFilterTracksRepackAndProperHistory() {
         let feedURL = URL(string: "https://example.invalid/show.xml")!
         let options = RSSAutoDownloadAddOptions(savePath: "/Downloads")
@@ -152,7 +166,7 @@ struct RSSAutoDownloadRuleTests {
             "torrentParams": {
               "save_path": "/Downloads/Modern",
               "category": "Imported",
-              "tags": ["rss", "tv"],
+              "tags": ["rss", " tv ", " "],
               "stopped": true
             }
           }
@@ -164,6 +178,26 @@ struct RSSAutoDownloadRuleTests {
         #expect(modernRule.addOptions.category == "Imported")
         #expect(modernRule.addOptions.tags == ["rss", "tv"])
         #expect(modernRule.addOptions.startImmediately == false)
+
+        let swiftAddOptionsJSON = """
+        {
+          "Swift Tags": {
+            "enabled": true,
+            "priority": 1,
+            "mustContain": "Swift",
+            "affectedFeeds": ["https://example.invalid/swift.xml"],
+            "addOptions": {
+              "savePath": "/Downloads/Swift",
+              "startImmediately": true,
+              "category": "Imported",
+              "tags": [" rss ", " ", "swift"]
+            }
+          }
+        }
+        """
+        let swiftRule = try #require(try RSSAutoDownloadRuleFile.importRules(from: swiftAddOptionsJSON).first)
+
+        #expect(swiftRule.addOptions.tags == ["rss", "swift"])
     }
 
     @Test func emptyFeedScopeMatchesNoFeedsAndDuplicateRuleNamesFailExport() throws {

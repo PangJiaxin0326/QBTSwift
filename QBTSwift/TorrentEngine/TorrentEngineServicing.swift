@@ -42,7 +42,7 @@ struct AddMagnetRequest: Hashable, Sendable {
         self.saveDirectory = saveDirectory
         self.displayName = displayName
         self.category = category
-        self.tags = tags
+        self.tags = TagListFormatter.normalizedTags(from: tags)
         self.startImmediately = startImmediately
         self.resumeData = resumeData
     }
@@ -70,7 +70,7 @@ struct AddTorrentFileEngineRequest: Hashable, Sendable {
         self.saveDirectory = saveDirectory
         self.displayName = displayName
         self.category = category
-        self.tags = tags
+        self.tags = TagListFormatter.normalizedTags(from: tags)
         self.startImmediately = startImmediately
         self.resumeData = resumeData
     }

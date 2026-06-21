@@ -42,7 +42,7 @@ Drop or defer:
 - Defer custom GeoIP database downloading if peer country display is not in the first details pane.
 - Defer raw cookie editor UI; keep the storage surface available for RSS/search/download helpers.
 - Defer sequential per-host RSS throttling and the remaining proxy preference matrix gaps (SOCKS4, authentication, hostname lookup toggle, and anonymous-mode policy) until a broader network/privacy settings slice defines the product surface.
-- Defer low-level Objective-C++ wrappers in favor of Swift/AppKit APIs unless a platform feature needs a narrow bridge.
+- Defer low-level wrappers in favor of Swift/AppKit APIs unless a platform feature needs a narrow bridge.
 
 Recommended Swift contracts:
 
@@ -71,7 +71,7 @@ Implemented advanced network/session slice:
 - `NetworkPreferences` now carries incoming-connection, listen-port, UPnP/NAT-PMP, per-torrent connection cap, HTTP/SOCKS5 proxy, per-feature proxy profile, and peer-proxy toggles.
 - `NetworkProxyConfiguration+Preferences` maps the general downloads, RSS, and BitTorrent proxy profiles into a Swift-native proxy configuration without exposing preferences to network callers.
 - `TorrentSessionSettings` snapshots combine connection, proxy, speed, BitTorrent, and advanced libtorrent settings for the engine boundary.
-- `QBTLibtorrentBridge` applies runtime-safe session settings to libtorrent settings packs: incoming interfaces, port mapping, DHT/LSD, connection limits, speed limits, HTTP/SOCKS5 proxy, peer proxying, rate-accounting flags, outgoing connection speed, request queue size, and DHT bootstrap nodes.
+- `LibtorrentNativeBridge` applies runtime-safe session settings to libtorrent settings packs: incoming interfaces, port mapping, DHT/LSD, connection limits, speed limits, HTTP/SOCKS5 proxy, peer proxying, rate-accounting flags, outgoing connection speed, request queue size, and DHT bootstrap nodes.
 - PeX changes and per-torrent connection caps are applied to existing and future torrents through libtorrent torrent flags/handle settings at the narrow bridge boundary.
 
 Recommended tests:

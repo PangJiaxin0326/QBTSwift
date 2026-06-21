@@ -27,20 +27,22 @@ struct SpeedSchedulerEvaluator: Sendable {
         let minuteOfDay = (components.hour ?? 0) * 60 + (components.minute ?? 0)
         let weekday = components.weekday ?? 1
 
-        var rangeStart = start
-        var rangeEnd = end
-        var alternative = false
-
-        if rangeStart > rangeEnd {
-            swap(&rangeStart, &rangeEnd)
-            alternative = true
+        if start < end {
+            return (start...end).contains(minuteOfDay) && scheduler.days.contains(weekday: weekday)
         }
 
-        if (rangeStart...rangeEnd).contains(minuteOfDay),
-           scheduler.days.contains(weekday: weekday) {
-            alternative.toggle()
+        if minuteOfDay > start {
+            return scheduler.days.contains(weekday: weekday)
         }
 
-        return alternative
+        if minuteOfDay < end {
+            return scheduler.days.contains(weekday: Self.previousWeekday(before: weekday))
+        }
+
+        return false
+    }
+
+    private static func previousWeekday(before weekday: Int) -> Int {
+        weekday == 1 ? 7 : weekday - 1
     }
 }

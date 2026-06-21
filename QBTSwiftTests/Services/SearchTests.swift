@@ -19,11 +19,13 @@ struct SearchResultFilterTests {
             minimumSeeders: 5,
             maximumSeeders: 20
         ).apply(to: results)
+        let whitespaceSeparated = SearchResultFilter(text: "ubuntu\tminimal\niso").apply(to: results)
         let seedAscending = SearchResultFilter().apply(to: results, sort: .seeders, ascending: true)
         let sizeDescending = SearchResultFilter().apply(to: results, sort: .size, ascending: false)
 
         #expect(exactPhrase.map(\.id) == ["fast"])
         #expect(sized.map(\.id) == ["slow"])
+        #expect(whitespaceSeparated.map(\.id) == ["slow"])
         #expect(seedAscending.map(\.id) == ["slow", "other", "fast", "unknown"])
         #expect(sizeDescending.map(\.id) == ["fast", "other", "slow", "unknown"])
     }
@@ -82,6 +84,24 @@ struct SearchServiceTests {
         #expect(snapshot.history == ["ubuntu"])
         #expect(snapshot.jobs.map(\.id) == [job.id])
         #expect(snapshot.selectedJobID == job.id)
+    }
+
+    @Test func jobStampsProviderIdentityOnReturnedResults() async throws {
+        let provider = StaticSearchProvider(
+            plugin: SearchPlugin(id: "provider", name: "Provider", isEnabled: true),
+            results: [
+                searchResult(id: "stale", title: "Ubuntu Stale", pluginID: "stale", pluginName: "")
+            ]
+        )
+        let service = SearchService(providers: [provider])
+
+        let job = await service.startSearch(SearchRequest(query: "ubuntu"))
+        let result = try #require(job.results.first)
+        let source = try await service.resolveDownload(for: result)
+
+        #expect(result.pluginID == "provider")
+        #expect(result.pluginName == "Provider")
+        #expect(source == .magnet(result.downloadURL.absoluteString))
     }
 
     @Test func failedProvidersOnlyFailTheJobWhenEverySelectedProviderFails() async throws {

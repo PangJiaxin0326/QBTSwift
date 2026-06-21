@@ -17,9 +17,7 @@ struct TorrentDetailsState: Equatable, Sendable {
         speedSamples: [SessionSpeedSampleState] = []
     ) {
         title = snapshot.name
-        progress = Self.normalizedProgress(snapshot.progress)
-        let completedBytes = Self.completedBytes(sizeBytes: snapshot.sizeBytes, progress: snapshot.progress)
-        let remainingBytes = max(0, snapshot.sizeBytes - completedBytes)
+        progress = snapshot.displayProgress
         let savePath = snapshot.savePath?.nilIfEmpty ?? fallbackSavePath?.nilIfEmpty
         self.speedSamples = speedSamples
 
@@ -27,9 +25,9 @@ struct TorrentDetailsState: Equatable, Sendable {
             TorrentDetailRow(label: "Name", value: snapshot.name),
             TorrentDetailRow(label: "Status", value: snapshot.state.displayName),
             TorrentDetailRow(label: "Progress", value: TransferFormatters.progress(progress)),
-            TorrentDetailRow(label: "Total Size", value: TransferFormatters.byteCount(snapshot.sizeBytes)),
-            TorrentDetailRow(label: "Completed", value: TransferFormatters.byteCount(completedBytes)),
-            TorrentDetailRow(label: "Remaining", value: TransferFormatters.byteCount(remainingBytes)),
+            TorrentDetailRow(label: "Total Size", value: TransferFormatters.byteCount(snapshot.originalSizeBytes)),
+            TorrentDetailRow(label: "Completed", value: TransferFormatters.byteCount(snapshot.completedBytes)),
+            TorrentDetailRow(label: "Remaining", value: TransferFormatters.byteCount(snapshot.remainingBytes)),
             TorrentDetailRow(label: "Down Speed", value: TransferFormatters.rate(snapshot.downloadRateBytesPerSecond)),
             TorrentDetailRow(label: "Up Speed", value: TransferFormatters.rate(snapshot.uploadRateBytesPerSecond)),
             TorrentDetailRow(label: "Ratio", value: TransferFormatters.ratio(snapshot.ratio)),
@@ -53,25 +51,9 @@ struct TorrentDetailsState: Equatable, Sendable {
         pieceAvailability = snapshot.pieceAvailability.map(PieceAvailabilityDetailState.init(snapshot:))
     }
 
-    private static func completedBytes(sizeBytes: Int64, progress: Double) -> Int64 {
-        guard progress.isFinite, sizeBytes > 0 else {
-            return 0
-        }
-
-        return Int64((Double(sizeBytes) * normalizedProgress(progress)).rounded())
-    }
-
-    private static func normalizedProgress(_ progress: Double) -> Double {
-        guard progress.isFinite else {
-            return 0
-        }
-
-        return min(max(progress, 0), 1)
-    }
-
     private static func tagsDescription(_ tags: Set<String>) -> String {
-        let sortedTags = tags.sorted()
-        return sortedTags.isEmpty ? "None" : sortedTags.joined(separator: ", ")
+        let description = TagListFormatter.displayText(from: tags)
+        return description.isEmpty ? "None" : description
     }
 
     private static func infoHashDescription(_ id: TorrentID) -> String {
@@ -242,11 +224,5 @@ extension TrackerStatus {
         case .error:
             "Error"
         }
-    }
-}
-
-private extension String {
-    var nilIfEmpty: String? {
-        isEmpty ? nil : self
     }
 }

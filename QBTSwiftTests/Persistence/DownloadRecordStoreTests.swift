@@ -65,7 +65,7 @@ struct DownloadRecordStoreTests {
         #expect(records[0].progress == 0.75)
         #expect(records[0].stateRawValue == TorrentState.uploading.rawValue)
         #expect(records[0].sizeBytes == 2_000)
-        #expect(records[0].totalDoneBytes == 1_500)
+        #expect(records[0].totalDoneBytes == 2_000)
         #expect(records[0].downloadRateBytesPerSecond == 0)
         #expect(records[0].uploadRateBytesPerSecond == 300)
         #expect(records[0].ratio == 1.5)
@@ -119,6 +119,34 @@ struct DownloadRecordStoreTests {
         #expect(records.map(\.savePath) == ["/Downloads", "/Downloads"])
         #expect(records[0].downloadedFiles.map(\.relativePath) == firstSnapshot.files.map(\.path))
         #expect(records[0].downloadedFiles.first?.fileURL.path == "/Downloads/ubuntu-24.04-desktop-amd64.iso")
+    }
+
+    @Test func fetchSnapshotsTrimsPersistedTagLists() throws {
+        let context = try makeContext()
+        let store = DownloadRecordStore(modelContext: context)
+        let now = Date()
+        let record = DownloadRecord(
+            idRawValue: "legacy-tags",
+            magnetURI: nil,
+            name: "Legacy Tags",
+            savePath: "/Downloads",
+            progress: 0,
+            stateRawValue: TorrentState.downloading.rawValue,
+            sizeBytes: 0,
+            totalDoneBytes: 0,
+            downloadRateBytesPerSecond: 0,
+            uploadRateBytesPerSecond: 0,
+            ratio: 0,
+            tagsData: "iso, linux, ,updated ",
+            createdAt: now,
+            updatedAt: now
+        )
+        context.insert(record)
+        try context.save()
+
+        let snapshots = try store.fetchSnapshots()
+
+        #expect(snapshots.first?.tags == ["iso", "linux", "updated"])
     }
 
     @Test func fetchRestorableRecordsRestoresResumeData() throws {
@@ -182,6 +210,182 @@ struct DownloadRecordStoreTests {
                 progress: 1
             )
         ])
+    }
+
+    @Test func downloadedMetadataRejectsSaveDirectoryAndEscapedPaths() {
+        let savePath = "/Downloads/Finished"
+        let snapshot = TorrentSnapshot(
+            id: TorrentID(rawValue: "paths"),
+            name: "Paths",
+            progress: 1,
+            state: .stoppedUploading,
+            sizeBytes: 0,
+            downloadRateBytesPerSecond: 0,
+            uploadRateBytesPerSecond: 0,
+            ratio: 0,
+            eta: nil,
+            savePath: savePath,
+            category: "",
+            tags: [],
+            trackers: [],
+            files: [
+                TorrentFileSnapshot(path: ".", sizeBytes: 1, progress: 1, priority: .normal),
+                TorrentFileSnapshot(path: "../outside.bin", sizeBytes: 1, progress: 1, priority: .normal),
+                TorrentFileSnapshot(path: "Album/track.flac", sizeBytes: 4_096, progress: 1, priority: .normal)
+            ]
+        )
+
+        let metadata = DownloadedFileMetadata.metadata(for: snapshot, savePath: savePath)
+
+        #expect(metadata == [
+            DownloadedFileMetadata(
+                relativePath: "Album/track.flac",
+                fileURL: URL(fileURLWithPath: "/Downloads/Finished/Album/track.flac"),
+                sizeBytes: 4_096,
+                progress: 1
+            )
+        ])
+        #expect(DownloadedFileMetadata.metadata(for: snapshot, savePath: "/").map(\.fileURL.path) == [
+            "/outside.bin",
+            "/Album/track.flac"
+        ])
+    }
+
+    @Test func persistedDownloadedMetadataIsNormalizedToSavePath() throws {
+        let context = try makeContext()
+        let store = DownloadRecordStore(modelContext: context)
+        let savePath = "/Downloads/Finished"
+        let metadata = [
+            DownloadedFileMetadata(
+                relativePath: "Album/track.flac",
+                fileURL: URL(fileURLWithPath: "/etc/passwd"),
+                sizeBytes: 4_096,
+                progress: 1
+            ),
+            DownloadedFileMetadata(
+                relativePath: "Album/broken.bin",
+                fileURL: URL(fileURLWithPath: "/tmp/broken.bin"),
+                sizeBytes: -50,
+                progress: 2
+            ),
+            DownloadedFileMetadata(
+                relativePath: "../escaped.bin",
+                fileURL: URL(fileURLWithPath: "/etc/shadow"),
+                sizeBytes: 12,
+                progress: 1
+            )
+        ]
+        let now = Date()
+        let record = DownloadRecord(
+            idRawValue: "legacy-paths",
+            magnetURI: nil,
+            name: "Legacy Paths",
+            savePath: savePath,
+            progress: 0,
+            stateRawValue: TorrentState.stoppedDownloading.rawValue,
+            sizeBytes: 0,
+            totalDoneBytes: 0,
+            downloadRateBytesPerSecond: 0,
+            uploadRateBytesPerSecond: 0,
+            ratio: 0,
+            downloadedFilesData: try JSONEncoder().encode(metadata),
+            createdAt: now,
+            updatedAt: now
+        )
+        context.insert(record)
+        try context.save()
+
+        let restoredSnapshot = try #require(try store.fetchSnapshots().first)
+        let restoredRecord = try #require(try store.fetchRestorableRecords().first)
+        let expectedMetadata = [
+            DownloadedFileMetadata(
+                relativePath: "Album/track.flac",
+                fileURL: URL(fileURLWithPath: "/Downloads/Finished/Album/track.flac"),
+                sizeBytes: 4_096,
+                progress: 1
+            ),
+            DownloadedFileMetadata(
+                relativePath: "Album/broken.bin",
+                fileURL: URL(fileURLWithPath: "/Downloads/Finished/Album/broken.bin"),
+                sizeBytes: 0,
+                progress: 1
+            )
+        ]
+
+        #expect(restoredSnapshot.files.map(\.path) == ["Album/track.flac", "Album/broken.bin"])
+        #expect(restoredSnapshot.files.map(\.sizeBytes) == [4_096, 0])
+        #expect(restoredSnapshot.files.map(\.progress) == [1, 1])
+        #expect(restoredSnapshot.state == .stoppedUploading)
+        #expect(restoredSnapshot.sizeBytes == 4_096)
+        #expect(restoredRecord.downloadedFiles == expectedMetadata)
+    }
+
+    @Test func persistedDownloadedMetadataClampsOverflowingRestoredSize() throws {
+        let context = try makeContext()
+        let store = DownloadRecordStore(modelContext: context)
+        let savePath = "/Downloads/Finished"
+        let metadata = [
+            DownloadedFileMetadata(
+                relativePath: "A.bin",
+                fileURL: URL(fileURLWithPath: "/Downloads/Finished/A.bin"),
+                sizeBytes: Int64.max,
+                progress: 1
+            ),
+            DownloadedFileMetadata(
+                relativePath: "B.bin",
+                fileURL: URL(fileURLWithPath: "/Downloads/Finished/B.bin"),
+                sizeBytes: 1,
+                progress: 1
+            )
+        ]
+        let now = Date()
+        let record = DownloadRecord(
+            idRawValue: "huge-restored-size",
+            magnetURI: nil,
+            name: "Huge Restored Size",
+            savePath: savePath,
+            progress: 0,
+            stateRawValue: TorrentState.stoppedDownloading.rawValue,
+            sizeBytes: 0,
+            totalDoneBytes: 0,
+            downloadRateBytesPerSecond: 0,
+            uploadRateBytesPerSecond: 0,
+            ratio: 0,
+            downloadedFilesData: try JSONEncoder().encode(metadata),
+            createdAt: now,
+            updatedAt: now
+        )
+        context.insert(record)
+        try context.save()
+
+        let restoredSnapshot = try #require(try store.fetchSnapshots().first)
+
+        #expect(restoredSnapshot.sizeBytes == Int64.max)
+        #expect(restoredSnapshot.originalSizeBytes == Int64.max)
+    }
+
+    @Test func upsertPersistsCompletedBytesWhenRawProgressIsMalformed() throws {
+        let context = try makeContext()
+        let store = DownloadRecordStore(modelContext: context)
+        let snapshot = TorrentSnapshot(
+            id: TorrentID(rawValue: "completed-nan"),
+            name: "Completed",
+            progress: .nan,
+            state: .stoppedUploading,
+            sizeBytes: 4_096,
+            downloadRateBytesPerSecond: 0,
+            uploadRateBytesPerSecond: 0,
+            ratio: 0,
+            eta: nil,
+            category: "",
+            tags: [],
+            trackers: []
+        )
+
+        try store.upsert(snapshot, magnetURI: nil, savePath: "/Downloads")
+
+        let record = try #require(try context.fetch(FetchDescriptor<DownloadRecord>()).first)
+        #expect(record.totalDoneBytes == 4_096)
     }
 
     @Test func deleteRemovesMatchingRecordOnly() throws {

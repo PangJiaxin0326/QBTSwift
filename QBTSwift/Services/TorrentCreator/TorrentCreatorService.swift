@@ -32,13 +32,18 @@ struct TorrentCreatorService {
             throw TorrentCreatorError.invalidPieceSize
         }
 
-        let sortedFiles = request.sourceFiles.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        let sortedFiles = request.sourceFiles
+            .map(\.standardizedFileURL)
+            .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
         let fileData = try sortedFiles.map { url in
             (url, try Data(contentsOf: url))
         }
         let pieces = Self.pieces(from: fileData.map(\.1), pieceSize: request.pieceSize)
-        let totalSize = fileData.reduce(Int64(0)) { $0 + Int64($1.1.count) }
-        let name = sortedFiles.count == 1 ? sortedFiles[0].lastPathComponent : sortedFiles[0].deletingLastPathComponent().lastPathComponent
+        let totalSize = ByteCount.saturatingNonNegativeSum(fileData.map { Int64($0.1.count) })
+        let commonDirectory = Self.commonDirectory(for: sortedFiles)
+        let name = sortedFiles.count == 1
+            ? sortedFiles[0].lastPathComponent
+            : Self.displayName(forCommonDirectory: commonDirectory)
 
         var info: [String: BValue] = [
             "name": .string(name),
@@ -56,7 +61,7 @@ struct TorrentCreatorService {
             info["files"] = .list(fileData.map { url, data in
                 .dict([
                     "length": .int(data.count),
-                    "path": .list([.string(url.lastPathComponent)])
+                    "path": .list(Self.relativePathComponents(for: url, commonDirectory: commonDirectory).map(BValue.string))
                 ])
             })
         }
@@ -107,6 +112,32 @@ struct TorrentCreatorService {
         }
 
         return pieces
+    }
+
+    private static func commonDirectory(for files: [URL]) -> URL {
+        let parentComponents = files.map { $0.deletingLastPathComponent().pathComponents }
+        guard var commonComponents = parentComponents.first else {
+            return URL(fileURLWithPath: "/", isDirectory: true)
+        }
+
+        for components in parentComponents.dropFirst() {
+            commonComponents = Array(zip(commonComponents, components).prefix { pair in pair.0 == pair.1 }.map { $0.0 })
+        }
+
+        let path = NSString.path(withComponents: commonComponents)
+        return URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
+    }
+
+    private static func displayName(forCommonDirectory directory: URL) -> String {
+        let name = directory.lastPathComponent
+        return name.isEmpty ? "Torrent" : name
+    }
+
+    private static func relativePathComponents(for file: URL, commonDirectory: URL) -> [String] {
+        let fileComponents = file.pathComponents
+        let commonComponents = commonDirectory.pathComponents
+        let relativeComponents = Array(fileComponents.dropFirst(commonComponents.count))
+        return relativeComponents.isEmpty ? [file.lastPathComponent] : relativeComponents
     }
 }
 

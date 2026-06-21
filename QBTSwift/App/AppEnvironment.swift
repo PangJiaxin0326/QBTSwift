@@ -69,9 +69,3 @@ struct AppEnvironment {
         )
     }
 }
-
-private extension AppDirectories {
-    static func defaultDownloadsDirectoryOrTemporary() -> URL {
-        (try? defaultDownloadsDirectory()) ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-    }
-}

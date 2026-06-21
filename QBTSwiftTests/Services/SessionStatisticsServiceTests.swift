@@ -3,6 +3,28 @@ import Testing
 @testable import QBTSwift
 
 struct SessionStatisticsServiceTests {
+    @Test func sessionSummaryClampsOverflowingAggregatedRates() {
+        let summary = SessionSummary(torrents: [
+            torrent(rate: Int64.max, uploadRate: Int64.max),
+            torrent(rate: 1, uploadRate: 1)
+        ])
+
+        #expect(summary.downloadRateBytesPerSecond == Int64.max)
+        #expect(summary.uploadRateBytesPerSecond == Int64.max)
+        #expect(summary.activeCount == 2)
+    }
+
+    @Test func sessionSummaryIgnoresNegativeMalformedRates() {
+        let summary = SessionSummary(torrents: [
+            torrent(rate: -10, uploadRate: -20),
+            torrent(rate: 30, uploadRate: 40)
+        ])
+
+        #expect(summary.downloadRateBytesPerSecond == 30)
+        #expect(summary.uploadRateBytesPerSecond == 40)
+        #expect(summary.activeCount == 1)
+    }
+
     @Test func snapshotUsesSummaryForCurrentRatesAndSamplesForHistory() async {
         let service = SessionStatisticsService(maximumSampleCount: 3)
         let summary = SessionSummary(
@@ -39,6 +61,38 @@ struct SessionStatisticsServiceTests {
         #expect(snapshot.peakUploadRateBytesPerSecond == 7)
         #expect(snapshot.averageDownloadRateBytesPerSecond == 47)
         #expect(snapshot.averageUploadRateBytesPerSecond == 5)
+    }
+
+    @Test func snapshotAverageClampsExtremeRates() async {
+        let service = SessionStatisticsService(maximumSampleCount: 2)
+        let summary = SessionSummary(
+            torrentCount: 1,
+            activeCount: 1,
+            downloadRateBytesPerSecond: 0,
+            uploadRateBytesPerSecond: 0
+        )
+
+        await service.record(
+            summary: SessionSummary(
+                torrentCount: 1,
+                activeCount: 1,
+                downloadRateBytesPerSecond: Int64.max,
+                uploadRateBytesPerSecond: Int64.max
+            )
+        )
+        await service.record(
+            summary: SessionSummary(
+                torrentCount: 1,
+                activeCount: 1,
+                downloadRateBytesPerSecond: Int64.max,
+                uploadRateBytesPerSecond: Int64.max
+            )
+        )
+
+        let snapshot = await service.snapshot(summary: summary)
+
+        #expect(snapshot.averageDownloadRateBytesPerSecond == Int64.max)
+        #expect(snapshot.averageUploadRateBytesPerSecond == Int64.max)
     }
 
     @Test func negativeRetentionLimitIsClampedToOneSample() async {
@@ -84,5 +138,22 @@ struct SessionStatisticsServiceTests {
         #expect(diagnostics.contains("Samples: 1"))
         #expect(diagnostics.contains("Recent Logs:"))
         #expect(diagnostics.contains("[warning] Storage: Disk space is low"))
+    }
+
+    private func torrent(rate: Int64, uploadRate: Int64) -> TorrentSnapshot {
+        TorrentSnapshot(
+            id: TorrentID(rawValue: UUID().uuidString),
+            name: "Torrent",
+            progress: 0,
+            state: .downloading,
+            sizeBytes: 1,
+            downloadRateBytesPerSecond: rate,
+            uploadRateBytesPerSecond: uploadRate,
+            ratio: 0,
+            eta: nil,
+            category: "",
+            tags: [],
+            trackers: []
+        )
     }
 }

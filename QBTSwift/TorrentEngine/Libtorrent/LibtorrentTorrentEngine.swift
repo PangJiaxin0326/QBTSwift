@@ -412,7 +412,7 @@ actor LibtorrentTorrentEngine: TorrentEngineServicing, TorrentSessionSettingsApp
     }
 
     private static func forcedStartState(for snapshot: TorrentSnapshot) -> TorrentState {
-        if snapshot.progress >= 1 {
+        if snapshot.isDone {
             return .forcedUploading
         }
         if snapshot.sizeBytes == 0 || snapshot.state == .downloadingMetadata || snapshot.state == .forcedDownloadingMetadata {
@@ -502,14 +502,15 @@ enum LibtorrentEventMapper {
         let eventSizeBytes = max(event.totalWanted ?? 0, event.totalDone ?? 0)
         let mappedProgress = normalizedProgress(event.progress ?? progressFromBytes(totalDone: event.totalDone, totalWanted: event.totalWanted))
         let isComplete = isCompletedTransfer(event, progress: mappedProgress)
-        let downloadRate = isComplete || event.isPaused == true ? 0 : Int64(event.downloadRate ?? 0)
-        let uploadRate = isComplete || event.isPaused == true ? 0 : Int64(event.uploadRate ?? 0)
+        let isPaused = event.event == .paused || event.isPaused == true
+        let eventDownloadRate = nonNegativeRate(event.downloadRate)
+        let eventUploadRate = nonNegativeRate(event.uploadRate)
+        let downloadRate = isComplete || isPaused ? 0 : eventDownloadRate
+        let uploadRate = isPaused ? 0 : eventUploadRate
         let progress = isComplete ? 1 : mappedProgress
         let eta = isComplete ? nil : eta(totalDone: event.totalDone, totalWanted: event.totalWanted, downloadRate: downloadRate)
         let files = fileSnapshots(from: event, fallbackName: name, sizeBytes: eventSizeBytes, progress: progress)
-        let fileSizeBytes = files.reduce(Int64(0)) { total, file in
-            total + max(0, file.sizeBytes)
-        }
+        let fileSizeBytes = ByteCount.saturatingNonNegativeSum(files.map(\.sizeBytes))
         let sizeBytes = max(eventSizeBytes, fileSizeBytes)
 
         return TorrentSnapshot(
@@ -663,8 +664,8 @@ enum LibtorrentEventMapper {
                 address: address,
                 client: event.direction.map { "Peer \($0)" } ?? "Peer",
                 progress: normalizedProgress(event.progress ?? 0),
-                downloadRateBytesPerSecond: Int64(event.downloadRate ?? 0),
-                uploadRateBytesPerSecond: Int64(event.uploadRate ?? 0),
+                downloadRateBytesPerSecond: nonNegativeRate(event.downloadRate),
+                uploadRateBytesPerSecond: nonNegativeRate(event.uploadRate),
                 flags: event.event == .peerDisconnected ? "Disconnected" : "Connected",
                 countryCode: nil
             )
@@ -686,7 +687,7 @@ enum LibtorrentEventMapper {
                     ?? progress
                 return TorrentFileSnapshot(
                     path: file.path,
-                    sizeBytes: file.sizeBytes,
+                    sizeBytes: max(0, file.sizeBytes),
                     progress: normalizedProgress(fileProgress),
                     priority: priority(from: file.priority)
                 )
@@ -825,8 +826,13 @@ enum LibtorrentEventMapper {
 
     private static func torrentID(from identifier: String) -> TorrentID {
         let lowercased = identifier.lowercased()
-        if lowercased.hasPrefix("btih:") || lowercased.hasPrefix("file:") {
+        if lowercased.hasPrefix("btih:") {
             return TorrentID(rawValue: lowercased)
+        }
+
+        let filePrefix = "file:"
+        if lowercased.hasPrefix(filePrefix) {
+            return TorrentID(rawValue: filePrefix + String(identifier.dropFirst(filePrefix.count)))
         }
 
         return TorrentID(rawValue: "btih:\(lowercased)")
@@ -857,11 +863,23 @@ enum LibtorrentEventMapper {
     }
 
     private static func eta(totalDone: Int64?, totalWanted: Int64?, downloadRate: Int64) -> TimeInterval? {
-        guard let totalDone, let totalWanted, totalWanted > totalDone, downloadRate > 0 else {
+        guard let totalDone,
+              let totalWanted,
+              totalDone >= 0,
+              totalWanted > totalDone,
+              downloadRate > 0 else {
             return nil
         }
 
-        return TimeInterval(totalWanted - totalDone) / TimeInterval(downloadRate)
+        return (Double(totalWanted) - Double(totalDone)) / Double(downloadRate)
+    }
+
+    private static func nonNegativeRate(_ rate: Int?) -> Int64 {
+        guard let rate, rate > 0 else {
+            return 0
+        }
+
+        return Int64(rate)
     }
 
     private static func torrentState(from event: LibtorrentDownloadEvent) -> TorrentState {
@@ -871,20 +889,20 @@ enum LibtorrentEventMapper {
             return progress >= 1 ? .stoppedUploading : .stoppedDownloading
         }
 
-        let downloadRate = Int64(event.downloadRate ?? 0)
-        let uploadRate = Int64(event.uploadRate ?? 0)
+        let downloadRate = nonNegativeRate(event.downloadRate)
+        let uploadRate = nonNegativeRate(event.uploadRate)
         let isComplete = isCompletedTransfer(event, progress: progress)
-        if isComplete {
-            return .stoppedUploading
-        }
-
         let mappedState: TorrentState
         switch event.state {
         case "downloading_metadata":
             mappedState = .downloadingMetadata
         case "downloading":
-            mappedState = downloadRate > 0 ? .downloading : .stalledDownloading
-        case "finished", "seeding":
+            if isComplete {
+                mappedState = uploadRate > 0 ? .uploading : .stalledUploading
+            } else {
+                mappedState = downloadRate > 0 ? .downloading : .stalledDownloading
+            }
+        case "completed", "finished", "seeding":
             mappedState = uploadRate > 0 ? .uploading : .stalledUploading
         case "checking_files", "queued_for_checking":
             mappedState = isComplete ? .checkingUploading : .checkingDownloading
@@ -925,7 +943,7 @@ enum LibtorrentEventMapper {
         let isComplete = isCompletedTransfer(event, progress: progress)
 
         if isComplete {
-            return .stoppedUploading
+            return .forcedUploading
         }
 
         if state == .downloadingMetadata || state == .forcedDownloadingMetadata || event.hasMetadata == false {

@@ -60,6 +60,8 @@ final class MainWindowViewModel {
     @ObservationIgnored private var sessionSettingsSchedulerTask: Task<Void, Never>?
     @ObservationIgnored private let sessionSettingsSchedulerIntervalNanoseconds: UInt64?
     @ObservationIgnored private var isCompletingAddLink = false
+    @ObservationIgnored private var hasLoadedInitialPreferences = false
+    @ObservationIgnored private var queuedExternalOpenURLs: [URL] = []
 
     static let maximumSpeedSampleCount = 120
     private static let maximumTorrentLimitBytesPerSecond = Int64(Int32.max)
@@ -132,6 +134,7 @@ final class MainWindowViewModel {
         self.platformIntegrationService = platformIntegrationService
         self.sessionSettingsApplier = sessionSettingsApplier ?? (torrentEngine as? any TorrentSessionSettingsApplying) ?? NoopTorrentSessionSettingsApplier()
         self.sessionSettingsSchedulerIntervalNanoseconds = sessionSettingsSchedulerIntervalNanoseconds
+        self.hasLoadedInitialPreferences = preferencesRepository == nil
 
         let defaultPreferences = preferences ?? AppPreferences.defaults(
             downloadsDirectory: (try? downloadsDirectoryProvider()) ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
@@ -293,6 +296,7 @@ final class MainWindowViewModel {
     @discardableResult
     func loadPreferences() async -> Bool {
         guard let preferencesRepository else {
+            markInitialPreferencesLoaded()
             return true
         }
 
@@ -302,6 +306,7 @@ final class MainWindowViewModel {
             updatesStatus: false,
             scansWatchedFolders: false
         )
+        markInitialPreferencesLoaded()
         if let sessionSettingsApplyTask {
             return await sessionSettingsApplyTask.value
         }
@@ -474,6 +479,15 @@ final class MainWindowViewModel {
             return
         }
 
+        guard hasLoadedInitialPreferences else {
+            queueExternalOpen(url)
+            return
+        }
+
+        presentExternalOpen(route)
+    }
+
+    private func presentExternalOpen(_ route: ExternalTorrentOpenRouter.Route) {
         let source = switch route {
         case let .magnet(url), let .torrentFile(url):
             url.absoluteString
@@ -490,6 +504,33 @@ final class MainWindowViewModel {
 
         isAddLinkSheetPresented = true
         appendLog("External torrent source opened.", level: .notice, subsystem: "Platform")
+    }
+
+    private func queueExternalOpen(_ url: URL) {
+        guard queuedExternalOpenURLs.contains(url) == false else {
+            return
+        }
+
+        queuedExternalOpenURLs.append(url)
+    }
+
+    private func markInitialPreferencesLoaded() {
+        guard hasLoadedInitialPreferences == false else {
+            return
+        }
+
+        hasLoadedInitialPreferences = true
+        flushQueuedExternalOpens()
+    }
+
+    private func flushQueuedExternalOpens() {
+        guard queuedExternalOpenURLs.isEmpty == false else {
+            return
+        }
+
+        let urls = queuedExternalOpenURLs
+        queuedExternalOpenURLs.removeAll()
+        urls.forEach(handleExternalOpen)
     }
 
     func refresh() {
@@ -792,7 +833,7 @@ final class MainWindowViewModel {
                 startImmediately: submission.startImmediately
             )
         )
-        try Task.checkCancellation()
+        try await removeAddedTorrentIfCancelled(snapshot)
 
         try await finishAddedTorrent(snapshot: &snapshot, submission: submission, magnetURI: magnetURI)
     }
@@ -808,9 +849,18 @@ final class MainWindowViewModel {
                 startImmediately: submission.startImmediately
             )
         )
-        try Task.checkCancellation()
+        try await removeAddedTorrentIfCancelled(snapshot)
 
         try await finishAddedTorrent(snapshot: &snapshot, submission: submission, magnetURI: magnetURI)
+    }
+
+    private func removeAddedTorrentIfCancelled(_ snapshot: TorrentSnapshot) async throws {
+        do {
+            try Task.checkCancellation()
+        } catch is CancellationError {
+            try? await torrentEngine.removeTorrent(id: snapshot.id, deletingFiles: false)
+            throw CancellationError()
+        }
     }
 
     private func finishAddedTorrent(snapshot: inout TorrentSnapshot, submission: AddTorrentLinkSubmission, magnetURI: String?) async throws {
@@ -889,7 +939,7 @@ final class MainWindowViewModel {
             }
 
             torrents[index].category = category.trimmingCharacters(in: .whitespacesAndNewlines)
-            torrents[index].tags = tags
+            torrents[index].tags = TagListFormatter.normalizedTags(from: tags)
             try? persistSnapshot(
                 torrents[index],
                 magnetURI: magnetURIsByTorrentID[id],
@@ -1031,7 +1081,7 @@ final class MainWindowViewModel {
         let didApply = await applyEngineBackedMutations(ids: targetIDs) { id in
             try await torrentEngine.forceRecheckTorrent(id: id)
         } localMutation: { snapshot in
-            snapshot.state = snapshot.progress >= 1 ? .checkingUploading : .checkingDownloading
+            snapshot.state = snapshot.isDone ? .checkingUploading : .checkingDownloading
             snapshot.downloadRateBytesPerSecond = 0
             snapshot.uploadRateBytesPerSecond = 0
         }
@@ -1213,11 +1263,16 @@ final class MainWindowViewModel {
     }
 
     private static func minutesText(from timeLimit: TimeInterval?) -> String {
-        guard let timeLimit, timeLimit > 0 else {
+        guard let timeLimit, timeLimit.isFinite, timeLimit > 0 else {
             return ""
         }
 
-        return "\(Int((timeLimit / 60).rounded()))"
+        let minutes = (timeLimit / 60).rounded()
+        guard minutes < Double(Int.max) else {
+            return "\(Int.max)"
+        }
+
+        return "\(Int(minutes))"
     }
 
     private static func bytesPerSecond(fromKiBText text: String, field: String) throws -> Int64? {
@@ -1471,14 +1526,20 @@ final class MainWindowViewModel {
             removingTorrentIDs.subtract(targetIDs)
         }
 
+        var completedRemovalIDs = Set<TorrentID>()
         var localFileDeletionIDs = Set(targetIDs)
         for torrent in targetTorrents where shouldRemoveFromActiveEngineSession(torrent) {
             do {
                 try await torrentEngine.removeTorrent(id: torrent.id, deletingFiles: deletingFiles)
                 localFileDeletionIDs.remove(torrent.id)
+                completedRemovalIDs.insert(torrent.id)
             } catch where isMissingTorrentError(error, for: torrent.id) {
                 engineActionableTorrentIDs.remove(torrent.id)
+                if deletingFiles == false {
+                    completedRemovalIDs.insert(torrent.id)
+                }
             } catch {
+                finalizeRemovedTorrents(ids: targetIDs.filter { completedRemovalIDs.contains($0) })
                 removeTorrentErrorMessage = String(describing: error)
                 return
             }
@@ -1487,28 +1548,19 @@ final class MainWindowViewModel {
         if deletingFiles {
             do {
                 try deleteDownloadedFiles(for: targetTorrents, locallyDeletingIDs: localFileDeletionIDs)
+                completedRemovalIDs.formUnion(localFileDeletionIDs)
             } catch {
+                finalizeRemovedTorrents(ids: targetIDs.filter { completedRemovalIDs.contains($0) })
                 removeTorrentErrorMessage = String(describing: error)
                 return
             }
+        } else {
+            completedRemovalIDs.formUnion(targetIDs)
         }
 
-        for id in targetIDs {
-            removedTorrentIDs.insert(id)
-            removeLocalTorrent(id: id)
-        }
+        finalizeRemovedTorrents(ids: targetIDs.filter { completedRemovalIDs.contains($0) })
         isRemoveConfirmationPresented = false
-
-        for id in targetIDs {
-            do {
-                try downloadRecordStore?.delete(id: id)
-                pendingRecordDeletionIDs.remove(id)
-            } catch {
-                pendingRecordDeletionIDs.insert(id)
-                removeTorrentErrorMessage = String(describing: error)
-            }
-        }
-        await logService.append("Removed \(targetIDs.count) torrent(s).", level: .notice, subsystem: "Transfers")
+        await logService.append("Removed \(completedRemovalIDs.count) torrent(s).", level: .notice, subsystem: "Transfers")
     }
 
     func runStatusUpdates() async {
@@ -1925,6 +1977,27 @@ final class MainWindowViewModel {
         return engineError == .unimplemented
     }
 
+    private func finalizeRemovedTorrents(ids: [TorrentID]) {
+        guard ids.isEmpty == false else {
+            return
+        }
+
+        for id in ids {
+            removedTorrentIDs.insert(id)
+            removeLocalTorrent(id: id)
+        }
+
+        for id in ids {
+            do {
+                try downloadRecordStore?.delete(id: id)
+                pendingRecordDeletionIDs.remove(id)
+            } catch {
+                pendingRecordDeletionIDs.insert(id)
+                removeTorrentErrorMessage = String(describing: error)
+            }
+        }
+    }
+
     private func removeLocalTorrent(id: TorrentID) {
         let visibleIDs = filteredTorrents.map(\.id)
         let nextSelectedID = nextSelection(afterRemoving: id, from: visibleIDs)
@@ -2014,7 +2087,8 @@ final class MainWindowViewModel {
             || torrent.tags.contains { $0.localizedStandardContains(trimmedSearch) }
     }
 
-    private func upsert(_ snapshot: TorrentSnapshot, preservingMissingWorkflowState: Bool = true) {
+    @discardableResult
+    private func upsert(_ snapshot: TorrentSnapshot, preservingMissingWorkflowState: Bool = true) -> TorrentSnapshot {
         removedTorrentIDs.remove(snapshot.id)
         pendingRecordDeletionIDs.remove(snapshot.id)
 
@@ -2072,6 +2146,7 @@ final class MainWindowViewModel {
 
         summary = SessionSummary(torrents: torrents)
         notifyFinishedTorrentIfNeeded(previous: previousSnapshot, current: updatedSnapshot)
+        return updatedSnapshot
     }
 
     private func notifyFinishedTorrentIfNeeded(previous: TorrentSnapshot?, current: TorrentSnapshot) {
@@ -2160,7 +2235,7 @@ final class MainWindowViewModel {
     }
 
     private static func forcedStartState(for snapshot: TorrentSnapshot) -> TorrentState {
-        if snapshot.progress >= 1 {
+        if snapshot.isDone {
             return .forcedUploading
         }
         if snapshot.sizeBytes == 0 || snapshot.state == .downloadingMetadata || snapshot.state == .forcedDownloadingMetadata {
@@ -2183,9 +2258,9 @@ final class MainWindowViewModel {
     }
 
     private func upsertEngineSnapshot(_ snapshot: TorrentSnapshot, preservingMissingWorkflowState: Bool = true) {
-        upsert(snapshot, preservingMissingWorkflowState: preservingMissingWorkflowState)
-        engineActionableTorrentIDs.insert(snapshot.id)
-        try? persistSnapshot(snapshot, magnetURI: nil, savePath: snapshot.savePath)
+        let updatedSnapshot = upsert(snapshot, preservingMissingWorkflowState: preservingMissingWorkflowState)
+        engineActionableTorrentIDs.insert(updatedSnapshot.id)
+        try? persistSnapshot(updatedSnapshot, magnetURI: nil, savePath: updatedSnapshot.savePath)
     }
 
     private func persistSnapshot(_ snapshot: TorrentSnapshot, magnetURI: String?, savePath: String?) throws {
@@ -2404,19 +2479,14 @@ final class MainWindowViewModel {
     }
 
     private var pendingTags: Set<String> {
-        Set(
-            pendingTagsText
-                .split(separator: ",")
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { $0.isEmpty == false }
-        )
+        TagListFormatter.tags(from: pendingTagsText)
     }
 
     private func resetPendingAddOptionsFromPreferences() {
         pendingSavePath = preferences.downloads.defaultSavePath
         pendingStartPaused = preferences.downloads.startTransfersAfterAdding == false
         pendingCategory = preferences.downloads.defaultCategory
-        pendingTagsText = preferences.downloads.defaultTags.sorted().joined(separator: ", ")
+        pendingTagsText = TagListFormatter.displayText(from: preferences.downloads.defaultTags)
     }
 
     private func resolvedPendingSaveDirectory() throws -> URL {
@@ -2427,16 +2497,6 @@ final class MainWindowViewModel {
 
         return try downloadsDirectoryProvider()
     }
-
-    private func defaultDownloadDirectory() throws -> URL {
-        let trimmedSavePath = preferences.downloads.defaultSavePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmedSavePath.isEmpty == false {
-            return URL(fileURLWithPath: trimmedSavePath, isDirectory: true)
-        }
-
-        return try downloadsDirectoryProvider()
-    }
-
 }
 
 private enum TransferRuleInputError: LocalizedError {

@@ -13,7 +13,7 @@ struct DownloadedFileMetadata: Codable, Equatable, Hashable, Sendable {
     var torrentFileSnapshot: TorrentFileSnapshot {
         TorrentFileSnapshot(
             path: relativePath,
-            sizeBytes: sizeBytes,
+            sizeBytes: normalizedSizeBytes,
             progress: normalizedProgress,
             priority: .normal
         )
@@ -31,8 +31,25 @@ struct DownloadedFileMetadata: Codable, Equatable, Hashable, Sendable {
         self.progress = progress
     }
 
+    func normalized(savePath: String) -> DownloadedFileMetadata? {
+        guard let fileURL = Self.resolvedFileURL(savePath: savePath, relativePath: relativePath) else {
+            return nil
+        }
+
+        return DownloadedFileMetadata(
+            relativePath: relativePath,
+            fileURL: fileURL,
+            sizeBytes: normalizedSizeBytes,
+            progress: normalizedProgress
+        )
+    }
+
     private var normalizedProgress: Double {
         Self.normalizedProgress(progress)
+    }
+
+    private var normalizedSizeBytes: Int64 {
+        max(0, sizeBytes)
     }
 
     static func metadata(for snapshot: TorrentSnapshot, savePath: String) -> [DownloadedFileMetadata] {
@@ -45,16 +62,14 @@ struct DownloadedFileMetadata: Codable, Equatable, Hashable, Sendable {
             return DownloadedFileMetadata(
                 relativePath: file.path,
                 fileURL: fileURL,
-                sizeBytes: file.sizeBytes,
-                progress: file.progress
+                sizeBytes: max(0, file.sizeBytes),
+                progress: normalizedProgress(file.progress)
             )
         }
     }
 
     static func totalSizeBytes(_ metadata: [DownloadedFileMetadata]) -> Int64 {
-        metadata.reduce(Int64(0)) { total, file in
-            total + max(0, file.sizeBytes)
-        }
+        ByteCount.saturatingNonNegativeSum(metadata.map(\.sizeBytes))
     }
 
     static func allFilesComplete(_ metadata: [DownloadedFileMetadata]) -> Bool {
@@ -83,7 +98,11 @@ struct DownloadedFileMetadata: Codable, Equatable, Hashable, Sendable {
 
         let baseURL = URL(fileURLWithPath: savePath, isDirectory: true).standardizedFileURL
         let fileURL = baseURL.appendingPathComponent(relativePath).standardizedFileURL
-        guard fileURL.path == baseURL.path || fileURL.path.hasPrefix(baseURL.path + "/") else {
+        let basePath = baseURL.path
+        let isInsideBase = basePath == "/"
+            ? fileURL.path != basePath
+            : fileURL.path.hasPrefix(basePath + "/")
+        guard isInsideBase else {
             return nil
         }
 

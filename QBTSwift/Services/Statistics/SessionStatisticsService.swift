@@ -58,7 +58,16 @@ struct SessionStatisticsSnapshot: Equatable, Sendable {
         let total = values.reduce(0.0) { partialResult, value in
             partialResult + Double(value)
         }
-        return Int64((total / Double(values.count)).rounded())
+        let average = (total / Double(values.count)).rounded()
+        if average >= Double(Int64.max) {
+            return Int64.max
+        }
+
+        if average <= Double(Int64.min) {
+            return Int64.min
+        }
+
+        return Int64(average)
     }
 }
 

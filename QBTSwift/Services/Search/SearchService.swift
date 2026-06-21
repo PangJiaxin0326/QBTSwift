@@ -283,7 +283,7 @@ struct SearchResultFilter: Equatable, Sendable {
         if trimmedText.count > 2, trimmedText.hasPrefix("\""), trimmedText.hasSuffix("\"") {
             words = [String(trimmedText.dropFirst().dropLast())]
         } else {
-            words = trimmedText.split(separator: " ").map(String.init)
+            words = trimmedText.split(whereSeparator: \.isWhitespace).map(String.init)
         }
 
         return words.allSatisfy { title.localizedCaseInsensitiveContains($0) }
@@ -448,6 +448,7 @@ actor SearchService {
                     let providerResults = try await provider.search(request: normalizedRequest)
                     collectedResults.append(contentsOf: providerResults.map { result in
                         var result = result
+                        result.pluginID = plugin.id
                         if result.pluginName.isEmpty {
                             result.pluginName = plugin.name
                         }

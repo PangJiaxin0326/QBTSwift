@@ -34,7 +34,7 @@ final class PreferencesRepository: PreferencesPersisting {
                 defaultSavePath: await string(forKey: Keys.defaultSavePath) ?? defaults.downloads.defaultSavePath,
                 startTransfersAfterAdding: await bool(forKey: Keys.startTransfersAfterAdding) ?? defaults.downloads.startTransfersAfterAdding,
                 defaultCategory: await string(forKey: Keys.defaultCategory) ?? defaults.downloads.defaultCategory,
-                defaultTags: Self.tags(from: await string(forKey: Keys.defaultTags)) ?? defaults.downloads.defaultTags,
+                defaultTags: TagListFormatter.tags(fromOptional: await string(forKey: Keys.defaultTags)) ?? defaults.downloads.defaultTags,
                 watchedFolders: Self.watchedFolders(from: await string(forKey: Keys.watchedFolders)) ?? defaults.downloads.watchedFolders
             ),
             confirmations: ConfirmationPreferences(
@@ -97,7 +97,7 @@ final class PreferencesRepository: PreferencesPersisting {
         await store.set(preferences.downloads.defaultSavePath, forKey: Keys.defaultSavePath)
         await store.set(preferences.downloads.startTransfersAfterAdding, forKey: Keys.startTransfersAfterAdding)
         await store.set(preferences.downloads.defaultCategory, forKey: Keys.defaultCategory)
-        await store.set(Self.tagsString(from: preferences.downloads.defaultTags), forKey: Keys.defaultTags)
+        await store.set(TagListFormatter.displayText(from: preferences.downloads.defaultTags), forKey: Keys.defaultTags)
         await store.set(Self.watchedFoldersString(from: preferences.downloads.watchedFolders), forKey: Keys.watchedFolders)
         await store.set(preferences.confirmations.confirmTorrentRemoval, forKey: Keys.confirmTorrentRemoval)
         await store.set(preferences.confirmations.deleteDownloadedFilesByDefault, forKey: Keys.deleteDownloadedFilesByDefault)
@@ -146,18 +146,6 @@ final class PreferencesRepository: PreferencesPersisting {
         let defaults = defaultsProvider()
         await save(defaults)
         return defaults
-    }
-
-    private static func tags(from value: String?) -> Set<String>? {
-        guard let value else {
-            return nil
-        }
-
-        return Set(value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { $0.isEmpty == false })
-    }
-
-    private static func tagsString(from tags: Set<String>) -> String {
-        tags.sorted().joined(separator: ", ")
     }
 
     private static func columns(from value: String?) -> Set<TransferListColumn>? {
@@ -244,7 +232,7 @@ final class PreferencesRepository: PreferencesPersisting {
         userDefaults.set(preferences.downloads.defaultSavePath, forKey: Keys.defaultSavePath)
         userDefaults.set(preferences.downloads.startTransfersAfterAdding, forKey: Keys.startTransfersAfterAdding)
         userDefaults.set(preferences.downloads.defaultCategory, forKey: Keys.defaultCategory)
-        userDefaults.set(Self.tagsString(from: preferences.downloads.defaultTags), forKey: Keys.defaultTags)
+        userDefaults.set(TagListFormatter.displayText(from: preferences.downloads.defaultTags), forKey: Keys.defaultTags)
         userDefaults.set(Self.watchedFoldersString(from: preferences.downloads.watchedFolders), forKey: Keys.watchedFolders)
         userDefaults.set(preferences.confirmations.confirmTorrentRemoval, forKey: Keys.confirmTorrentRemoval)
         userDefaults.set(preferences.confirmations.deleteDownloadedFilesByDefault, forKey: Keys.deleteDownloadedFilesByDefault)
@@ -332,11 +320,5 @@ final class PreferencesRepository: PreferencesPersisting {
         static let dockBadgeEnabled = "macOS.dockBadgeEnabled"
         static let menuBarSpeedItemEnabled = "macOS.menuBarSpeedItemEnabled"
         static let inhibitSleepWhileActive = "macOS.inhibitSleepWhileActive"
-    }
-}
-
-private extension AppDirectories {
-    static func defaultDownloadsDirectoryOrTemporary() -> URL {
-        (try? defaultDownloadsDirectory()) ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
     }
 }

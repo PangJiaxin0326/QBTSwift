@@ -96,13 +96,11 @@ extension DownloadRecord {
 
     var torrentSnapshot: TorrentSnapshot {
         let details = Self.details(from: detailsData)
-        let downloadedFiles = Self.downloadedFiles(from: downloadedFilesData)
+        let downloadedFiles = Self.downloadedFiles(from: downloadedFilesData, savePath: savePath)
         let restoredFiles = details.files.isEmpty
             ? downloadedFiles.map(\.torrentFileSnapshot)
             : details.files
-        let restoredFilesSizeBytes = restoredFiles.reduce(Int64(0)) { total, file in
-            total + max(0, file.sizeBytes)
-        }
+        let restoredFilesSizeBytes = ByteCount.saturatingNonNegativeSum(restoredFiles.map(\.sizeBytes))
         let restoredSizeBytes = max(
             sizeBytes,
             DownloadedFileMetadata.totalSizeBytes(downloadedFiles),
@@ -193,12 +191,7 @@ extension DownloadRecord {
             return sizeBytes(for: snapshot, downloadedFiles: downloadedFiles)
         }
 
-        guard snapshot.progress.isFinite else {
-            return 0
-        }
-
-        let completedBytes = Double(snapshot.originalSizeBytes) * snapshot.displayProgress
-        return Int64(completedBytes.rounded())
+        return snapshot.completedBytes
     }
 
     private static func sizeBytes(for snapshot: TorrentSnapshot, downloadedFiles: [DownloadedFileMetadata]) -> Int64 {
@@ -206,16 +199,11 @@ extension DownloadRecord {
     }
 
     private static func tagsData(for tags: Set<String>) -> String? {
-        let value = tags.sorted().joined(separator: ",")
-        return value.isEmpty ? nil : value
+        TagListFormatter.storageText(from: tags)
     }
 
     private static func tags(from value: String?) -> Set<String> {
-        guard let value else {
-            return []
-        }
-
-        return Set(value.split(separator: ",").map(String.init).filter { $0.isEmpty == false })
+        TagListFormatter.tags(fromOptional: value) ?? []
     }
 
     private static func detailsData(for snapshot: TorrentSnapshot) -> Data? {
@@ -265,12 +253,13 @@ extension DownloadRecord {
         return try? JSONEncoder().encode(downloadedFiles)
     }
 
-    private static func downloadedFiles(from data: Data?) -> [DownloadedFileMetadata] {
+    private static func downloadedFiles(from data: Data?, savePath: String) -> [DownloadedFileMetadata] {
         guard let data else {
             return []
         }
 
-        return (try? JSONDecoder().decode([DownloadedFileMetadata].self, from: data)) ?? []
+        let decodedFiles = (try? JSONDecoder().decode([DownloadedFileMetadata].self, from: data)) ?? []
+        return decodedFiles.compactMap { $0.normalized(savePath: savePath) }
     }
 
     private static func restorableDownloadedFiles(
@@ -278,7 +267,7 @@ extension DownloadRecord {
         snapshot: TorrentSnapshot,
         savePath: String
     ) -> [DownloadedFileMetadata] {
-        let storedDownloadedFiles = downloadedFiles(from: storedData)
+        let storedDownloadedFiles = downloadedFiles(from: storedData, savePath: savePath)
         if storedDownloadedFiles.isEmpty == false {
             return storedDownloadedFiles
         }
@@ -303,11 +292,5 @@ extension DownloadRecord {
 
             return file.progress >= 1
         }
-    }
-}
-
-private extension String {
-    var nilIfEmpty: String? {
-        isEmpty ? nil : self
     }
 }

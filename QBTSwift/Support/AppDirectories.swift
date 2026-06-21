@@ -11,4 +11,8 @@ enum AppDirectories {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
     }
+
+    static func defaultDownloadsDirectoryOrTemporary() -> URL {
+        (try? defaultDownloadsDirectory()) ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+    }
 }
