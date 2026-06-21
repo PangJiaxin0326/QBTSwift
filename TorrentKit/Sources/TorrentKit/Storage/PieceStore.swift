@@ -73,8 +73,15 @@ public actor PieceStore {
     // MARK: - Block I/O
 
     /// Writes a block at `(piece, offset)`, splitting across files as needed.
+    ///
+    /// The write is bounded to the *single* target piece: `offset + bytes.count`
+    /// must not exceed `pieceSize(at: piece)`. A peer-supplied `.piece` whose length
+    /// spills past the current piece into an adjacent (possibly already-verified)
+    /// piece is rejected with a thrown error rather than silently corrupting the
+    /// neighbour on disk (the per-piece SHA-1 gate only guards the active piece).
     public func writeBlock(piece: Int, offset: Int, bytes: [UInt8]) async throws {
         try await ensurePrepared()
+        try validateBlockWithinPiece(piece: piece, offset: offset, length: bytes.count)
         let global = try globalOffset(piece: piece, offset: offset)
         try validateRange(global: global, length: bytes.count)
         for slice in map.slices(globalOffset: global, length: bytes.count) {
@@ -231,6 +238,21 @@ public actor PieceStore {
         let (global, overflow) = pieceStart.addingReportingOverflow(Int64(offset))
         guard !overflow else { throw TorrentKitError.io("bad piece/offset") }
         return global
+    }
+
+    /// Ensures a `(piece, offset, length)` block lies entirely within its own
+    /// piece — i.e. `0 <= offset`, `0 <= length`, and `offset + length <=
+    /// pieceSize(at: piece)` — using overflow-safe arithmetic on the (possibly
+    /// hostile) wire values. Rejects an out-of-range piece index up front so the
+    /// later `pieceSize(at:)` precondition can never trap.
+    private func validateBlockWithinPiece(piece: Int, offset: Int, length: Int) throws {
+        guard piece >= 0, piece < metainfo.pieceCount, offset >= 0, length >= 0 else {
+            throw TorrentKitError.io("block out of piece bounds")
+        }
+        let (end, overflow) = offset.addingReportingOverflow(length)
+        guard !overflow, end <= metainfo.pieceSize(at: piece) else {
+            throw TorrentKitError.io("block out of piece bounds")
+        }
     }
 
     private func validateRange(global: Int64, length: Int) throws {

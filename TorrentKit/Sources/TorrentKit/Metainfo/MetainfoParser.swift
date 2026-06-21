@@ -9,6 +9,12 @@
 import Foundation
 
 enum MetainfoParser {
+    /// Upper bound on `piece length`, mirroring libtorrent's sanity limit. A piece
+    /// length above this is rejected outright (it can only come from a corrupt or
+    /// hostile `.torrent`) and also keeps the piece-count cross-validation arithmetic
+    /// far from `Int64` overflow.
+    static let maxPieceLength: Int64 = 1 << 30 // 1 GiB
+
     /// Parses a full `.torrent` blob.
     static func parse(torrentBytes bytes: [UInt8]) throws(TorrentKitError) -> TorrentMetainfo {
         let decoded: (value: BencodeValue, infoRange: Range<Int>?)
@@ -86,9 +92,10 @@ enum MetainfoParser {
             throw TorrentKitError.invalidMetainfo("unsafe `name`: \(name)")
         }
 
-        // piece length
+        // piece length. Bound it to a sane maximum (libtorrent-style) so the later
+        // total-length / piece-count arithmetic cannot overflow `Int64`.
         guard let pieceLengthValue = infoValue["piece length"]?.integerValue,
-              pieceLengthValue > 0, pieceLengthValue <= Int64(Int.max) else {
+              pieceLengthValue > 0, pieceLengthValue <= maxPieceLength else {
             throw TorrentKitError.invalidMetainfo("invalid `piece length`")
         }
         let pieceLength = Int(pieceLengthValue)
@@ -156,7 +163,13 @@ enum MetainfoParser {
                     components.append(comp)
                 }
                 parsed.append(MetainfoFile(path: components, length: length, offset: offset))
-                offset += length
+                // Guard the running total against `Int64` overflow: attacker-controlled
+                // file lengths (e.g. two files each `Int64.max`) must throw, not trap.
+                let (nextOffset, overflow) = offset.addingReportingOverflow(length)
+                guard !overflow else {
+                    throw TorrentKitError.invalidMetainfo("total file length overflows Int64")
+                }
+                offset = nextOffset
             }
             files = parsed
             totalLength = offset
@@ -165,8 +178,19 @@ enum MetainfoParser {
             throw TorrentKitError.invalidMetainfo("missing both `length` and `files`")
         }
 
-        // Cross-validate the piece table against the total length.
-        let expectedPieces = totalLength == 0 ? 0 : Int((totalLength + Int64(pieceLength) - 1) / Int64(pieceLength))
+        // Cross-validate the piece table against the total length. Compute the
+        // expected piece count with the modulo form (`q + (r > 0 ? 1 : 0)`) so the
+        // ceiling-division never overflows `Int64` even when `totalLength` is near
+        // `Int64.max` (a hostile multi-file blob can reach that without tripping the
+        // per-step accumulation guard above).
+        let pieceLength64 = Int64(pieceLength)
+        let expectedPieces64 = totalLength == 0
+            ? 0
+            : totalLength / pieceLength64 + (totalLength % pieceLength64 == 0 ? 0 : 1)
+        guard expectedPieces64 <= Int64(Int.max) else {
+            throw TorrentKitError.invalidMetainfo("piece count overflows Int")
+        }
+        let expectedPieces = Int(expectedPieces64)
         guard pieces.count == expectedPieces else {
             throw TorrentKitError.invalidMetainfo(
                 "piece count \(pieces.count) does not match total length \(totalLength) at piece length \(pieceLength) (expected \(expectedPieces))"

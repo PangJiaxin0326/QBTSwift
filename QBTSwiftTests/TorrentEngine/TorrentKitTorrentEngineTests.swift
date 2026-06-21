@@ -306,6 +306,124 @@ struct TorrentKitTorrentEngineTests {
         #expect(afterCount == 0)
     }
 
+    /// A barrier that counts how many times the construction hook fired and holds
+    /// *every* entrant parked until the test releases them. This lets the M-3 test
+    /// hold a `Session` mid-construction while concurrent first-use calls pile up,
+    /// then read exactly how many constructions started.
+    private actor ConstructionBarrier {
+        private(set) var enteredCount = 0
+        private var released = false
+        /// All parked entrants (every `enter()` that hasn't been released).
+        private var parked: [CheckedContinuation<Void, Never>] = []
+        /// Tests waiting for the first entry.
+        private var entryWaiters: [CheckedContinuation<Void, Never>] = []
+
+        /// Called by the engine's construction hook: records entry, signals any test
+        /// waiting on `waitForEntry()`, then blocks until `releaseAll()`.
+        func enter() async {
+            enteredCount += 1
+            for waiter in entryWaiters { waiter.resume() }
+            entryWaiters.removeAll()
+            if released { return }
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                parked.append(cont)
+            }
+        }
+
+        /// Suspends until at least one `enter()` has been observed.
+        func waitForEntry() async {
+            if enteredCount > 0 { return }
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                entryWaiters.append(cont)
+            }
+        }
+
+        func releaseAll() {
+            released = true
+            let toResume = parked
+            parked.removeAll()
+            for cont in toResume { cont.resume() }
+        }
+    }
+
+    // M-3 (round 2): lazy `Session` creation must be create-once. The racy lazy-init
+    // had a real `await` (inside `Session.init`) between the nil-check and the
+    // assignment, so concurrent first calls could each build their own `Session`,
+    // orphaning one (plus its forwarding task and listener/DHT sockets). The fix
+    // caches a single in-flight construction `Task` that all callers await.
+    //
+    // This test holds a `Session` mid-construction (via the barrier hook) while a
+    // burst of concurrent first-use calls pile up, then asserts the create-once
+    // invariant: exactly one construction started, exactly one caller entered the
+    // hook, and every caller resolved against the single shared session. A
+    // regression that builds more than one session under this load fails the
+    // `sessionsCreatedCount == 1` / `enteredCount == 1` checks.
+    @Test func concurrentFirstUseCreatesExactlyOneSession() async throws {
+        // Distinct fixtures so a follow-up add isn't rejected as a duplicate.
+        let count = 12
+        var fixtures: [Fixture] = []
+        for _ in 0..<count { fixtures.append(try await makeFixture()) }
+        defer { for fixture in fixtures { cleanUp(fixture) } }
+        let engine = TorrentKitTorrentEngine()
+
+        // Install a barrier so a started `Session.init` blocks. This deterministically
+        // holds the first construction open while the remaining concurrent first
+        // callers reach `ensureSession`: with the racy lazy-init each would pass the
+        // nil-check and start its own construction (the barrier would be entered
+        // `count` times); the create-once task makes them share exactly one entry.
+        let barrier = ConstructionBarrier()
+        await engine.setBeforeSessionConstruction { await barrier.enter() }
+
+        let requests = fixtures.map { fixture in
+            AddTorrentFileEngineRequest(
+                fileURL: fixture.torrentFile,
+                saveDirectory: fixture.saveDirectory,
+                category: "",
+                tags: [],
+                startImmediately: false
+            )
+        }
+
+        // Fire the first first-use call. Its construction parks in the barrier (it
+        // has released the engine actor at the `await`), so any other caller that
+        // runs now sees the still-nil session — the exact TOCTOU precondition.
+        let first = Task.detached { try? await engine.ensureSessionForTesting() }
+        await barrier.waitForEntry()
+
+        // Drive the remaining first-use calls *while the first is mid-construction*
+        // and wait for each to reach `ensureSession` and resolve its own nil-check.
+        // Under the racy lazy-init each would pass the (still-nil) check and start its
+        // own construction, parking in the barrier too → `enteredCount` climbs past 1.
+        // The create-once task makes each find the in-flight task and await it, so it
+        // blocks on the shared construction without entering the barrier.
+        let others = (1..<count).map { _ in
+            Task.detached { try? await engine.ensureSessionForTesting() }
+        }
+        // Give the others ample real time to run their nil-check against the held,
+        // still-constructing session before we read the invariant.
+        for _ in 0..<200 {
+            try? await Task.sleep(for: .milliseconds(2))
+            if await barrier.enteredCount > 1 { break }
+        }
+        // While the first construction is still parked: exactly one construction may
+        // have started, and exactly one caller may have entered the barrier.
+        #expect(await engine.sessionsCreatedCount == 1)
+        #expect(await barrier.enteredCount == 1)
+
+        // Release and let everything finish; the invariant must still hold.
+        await barrier.releaseAll()
+        await first.value
+        for task in others { await task.value }
+        #expect(await engine.sessionsCreatedCount == 1)
+
+        // The engine is healthy: a follow-up add lands on the single live session.
+        _ = try await engine.addTorrentFile(requests[0])
+        let stored = await engine.snapshots()
+        #expect(stored.contains { $0.id == fixtures[0].torrentID })
+
+        await engine.shutdown()
+    }
+
     // MARK: - Session settings
 
     @Test func applySessionSettingsDoesNotThrow() async throws {

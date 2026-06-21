@@ -24,7 +24,26 @@ actor TorrentKitTorrentEngine: TorrentEngineServicing, TorrentSessionSettingsApp
 
     private var configuration: SessionConfiguration
     private var session: Session?
+    /// The single in-flight `Session` construction. Created by the first caller of
+    /// ``ensureSession()``; all concurrent callers await this same task so exactly
+    /// one `Session` is ever built (no TOCTOU double-init across the `await`). A
+    /// failed init clears this so a later call can retry; shutdown clears it too.
+    private var sessionTask: Task<Session, Error>?
+    /// Generation tag for the current `sessionTask`, used to clear it on failure
+    /// without poisoning a concurrent retry (`Task` is a value type, so it can't be
+    /// compared by identity).
+    private var sessionTaskGeneration = 0
     private var eventForwardingTask: Task<Void, Never>?
+    /// Number of `Session` constructions started via ``ensureSession()``. Used only
+    /// by tests to assert the create-once invariant: a burst of concurrent first
+    /// calls must build exactly one `Session`. Incremented on the actor, so it is a
+    /// faithful count of how many times the construction task was created.
+    private(set) var sessionsCreatedCount = 0
+    /// Test-only seam: awaited inside the construction task immediately before the
+    /// real `Session.init`. A test installs a hook that blocks until every
+    /// concurrent first caller has reached `ensureSession`, deterministically
+    /// exercising the create-once window without relying on scheduler timing.
+    var beforeSessionConstruction: (@Sendable () async -> Void)?
 
     // Registry, mirroring the previous engine.
     private var torrentOrder: [TorrentID] = []
@@ -42,16 +61,61 @@ actor TorrentKitTorrentEngine: TorrentEngineServicing, TorrentSessionSettingsApp
 
     // MARK: - Session lifecycle
 
+    /// Test-only: installs the construction hook (see `beforeSessionConstruction`).
+    func setBeforeSessionConstruction(_ hook: @escaping @Sendable () async -> Void) {
+        beforeSessionConstruction = hook
+    }
+
+    /// Test-only: drives lazy session creation directly (the create-once path),
+    /// without a surrounding op. Used by the M-3 regression to exercise concurrent
+    /// first-use deterministically.
+    func ensureSessionForTesting() async throws {
+        _ = try await ensureSession()
+    }
+
     /// Returns the live `Session`, creating it (and starting event forwarding) on
     /// first use.
     private func ensureSession() async throws -> Session {
         if let session {
             return session
         }
-        let session = try await Session(configuration: configuration)
-        self.session = session
-        startForwardingEvents(from: session)
-        return session
+        // Create-once: cache a single in-flight construction task. Concurrent first
+        // callers all await the same task, so the `await` inside `Session.init` can't
+        // produce two sessions (and two forwarding tasks / two listener+DHT sockets).
+        let task: Task<Session, Error>
+        let generation: Int
+        if let existing = sessionTask {
+            task = existing
+            generation = sessionTaskGeneration
+        } else {
+            let configuration = self.configuration
+            let hook = beforeSessionConstruction
+            task = Task {
+                await hook?()
+                return try await Session(configuration: configuration)
+            }
+            sessionTask = task
+            sessionTaskGeneration += 1
+            generation = sessionTaskGeneration
+            sessionsCreatedCount += 1
+        }
+        do {
+            let session = try await task.value
+            // First caller to observe success wires up forwarding exactly once.
+            if self.session == nil {
+                self.session = session
+                startForwardingEvents(from: session)
+            }
+            return session
+        } catch {
+            // A failed init must not permanently poison the engine: clear the cached
+            // task so a subsequent call retries. Only clear if it's still our task
+            // (a concurrent retry may have already bumped the generation).
+            if sessionTaskGeneration == generation {
+                sessionTask = nil
+            }
+            throw error
+        }
     }
 
     /// Tears down the engine: stops event forwarding, finishes every subscriber
@@ -66,6 +130,14 @@ actor TorrentKitTorrentEngine: TorrentEngineServicing, TorrentSessionSettingsApp
             continuation.finish()
         }
         continuations.removeAll()
+        // Tear down the session whether it's already cached or still being built:
+        // await the in-flight construction (if any) so we don't orphan a session
+        // that finished initializing concurrently with shutdown, then clear it.
+        let pending = sessionTask
+        sessionTask = nil
+        if session == nil, let pending {
+            session = try? await pending.value
+        }
         if let session {
             await session.shutdown()
         }

@@ -159,9 +159,22 @@ actor PiecePicker {
     /// Used to reject unsolicited `.piece` blocks before they are written to disk
     /// or allowed to flip picker `received` state.
     func isExpected(_ block: BlockRequest, from receivingPeer: PeerToken) -> Bool {
-        let blockIndex = block.offset / blockLength
         guard block.piece >= 0, block.piece < pieceCount,
-              blockIndex >= 0, blockIndex < pieceBlocks[block.piece].blockCount else {
+              block.offset >= 0, block.offset % blockLength == 0 else {
+            return false
+        }
+        let blockIndex = block.offset / blockLength
+        guard blockIndex >= 0, blockIndex < pieceBlocks[block.piece].blockCount else {
+            return false
+        }
+        // The delivered block must have the *exact* geometry we would have requested
+        // for this `(piece, blockIndex)` — same offset and same length. This rejects
+        // an oversized `.piece` whose length spills past the piece into an adjacent
+        // (possibly already-verified) piece on disk: such a write would silently
+        // corrupt the neighbour, since the per-piece SHA-1 gate only guards the
+        // active piece. (Block-aligned offset is enforced above.)
+        let expected = blockRequest(piece: block.piece, blockIndex: blockIndex)
+        guard block.offset == expected.offset, block.length == expected.length else {
             return false
         }
         // Already have the whole piece: nothing is outstanding for it.
@@ -169,6 +182,61 @@ actor PiecePicker {
         let key = BlockKey(piece: block.piece, blockIndex: blockIndex)
         guard let holders = inFlight[key], !holders.isEmpty else { return false }
         return isEndgame || holders.contains(receivingPeer)
+    }
+
+    /// The result of atomically claiming a delivered block for writing.
+    struct Claim {
+        /// Endgame `(peer, request)` pairs to cancel now that the block has arrived
+        /// (captured before the in-flight holders were cleared). Empty outside endgame.
+        let cancellations: [(PeerToken, BlockRequest)]
+    }
+
+    /// Atomically validates a delivered block (same checks as ``isExpected``),
+    /// captures any endgame cancellations, and *consumes* the block's in-flight
+    /// holders — all in one actor hop with no suspension in between. This closes the
+    /// reentrancy window where two same-block deliveries (e.g. from different holders
+    /// during endgame) could both pass ``isExpected`` before either cleared the
+    /// in-flight key, producing a redundant write. A second delivery now finds the
+    /// in-flight key already empty and is rejected (returns `nil`). The receipt flag
+    /// is *not* set here; call ``markWritten(_:)`` after the disk write succeeds so a
+    /// failed write leaves the block re-requestable.
+    func claimDelivery(_ block: BlockRequest, from receivingPeer: PeerToken) -> Claim? {
+        guard isExpected(block, from: receivingPeer) else { return nil }
+        let blockIndex = block.offset / blockLength
+        let key = BlockKey(piece: block.piece, blockIndex: blockIndex)
+        let cancels: [(PeerToken, BlockRequest)]
+        if isEndgame, let holders = inFlight[key] {
+            let req = blockRequest(piece: block.piece, blockIndex: blockIndex)
+            cancels = holders.filter { $0 != receivingPeer }.map { ($0, req) }
+        } else {
+            cancels = []
+        }
+        // Consume the in-flight holders synchronously so a concurrent same-block
+        // delivery fails `isExpected` (holders now empty) before its own write.
+        if let holders = inFlight[key] {
+            for holder in holders {
+                if let count = outstandingPerPeer[holder], count > 0 {
+                    outstandingPerPeer[holder] = count - 1
+                }
+            }
+            inFlight[key] = nil
+        }
+        return Claim(cancellations: cancels)
+    }
+
+    /// Flips a claimed block's receipt flag after its disk write has succeeded.
+    /// Returns whether the block was newly received (was not already set). Assumes
+    /// the in-flight holders were already consumed by ``claimDelivery(_:from:)``.
+    @discardableResult
+    func markWritten(_ block: BlockRequest) -> Bool {
+        let blockIndex = block.offset / blockLength
+        guard block.piece >= 0, block.piece < pieceCount,
+              blockIndex >= 0, blockIndex < pieceBlocks[block.piece].blockCount else {
+            return false
+        }
+        let already = pieceBlocks[block.piece].received[blockIndex]
+        pieceBlocks[block.piece].received[blockIndex] = true
+        return !already
     }
 
     /// Marks a block received; clears its in-flight holders and decrements their

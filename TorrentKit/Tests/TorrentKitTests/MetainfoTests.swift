@@ -113,6 +113,115 @@ struct MetainfoTests {
         }
     }
 
+    // MARK: - B/N-7 (round 2): hostile integer arithmetic must throw, not trap
+
+    /// A 20-byte piece-hash string for embedding in raw bencode.
+    private static let oneHash = String(repeating: "y", count: 20)
+
+    @Test("multi-file lengths summing past Int64 throw instead of trapping (offset += length)")
+    func multiFileLengthSumOverflowThrows() throws {
+        // Two files each `length = Int64.max`; `offset += length` overflows Int64.
+        // Pre-fix this trapped (SIGTRAP) inside `MetainfoParser`. Drive the parser
+        // directly so the crash would manifest here.
+        let maxInt = String(Int64.max)
+        // files = [ {length: Int64.max, path: ["a"]}, {length: Int64.max, path: ["b"]} ]
+        let fileA = "d6:lengthi\(maxInt)e4:pathl1:aee"
+        let fileB = "d6:lengthi\(maxInt)e4:pathl1:bee"
+        let info = "d5:filesl\(fileA)\(fileB)e4:name1:m12:piece lengthi16384e6:pieces20:\(Self.oneHash)e"
+        #expect(throws: TorrentKitError.self) {
+            _ = try MetainfoParser.parse(
+                infoBytes: Array(info.utf8),
+                announce: nil, announceList: [], creationDate: nil,
+                comment: nil, createdBy: nil, expectedInfoHash: nil
+            )
+        }
+    }
+
+    @Test("single-file Int64.max length + Int64.max piece length throw instead of trapping")
+    func singleFileMaxLengthMaxPieceLengthThrows() throws {
+        // Both `length` and `piece length` are Int64.max. Pre-fix, the piece-count
+        // cross-validation `(totalLength + pieceLength - 1)` overflowed → trap.
+        // Now: piece length is bounded (>1 GiB rejected) so this throws early.
+        let maxInt = String(Int64.max)
+        let info = "d6:lengthi\(maxInt)e4:name1:a12:piece lengthi\(maxInt)e6:pieces20:\(Self.oneHash)e"
+        #expect(throws: TorrentKitError.self) {
+            _ = try MetainfoParser.parse(
+                infoBytes: Array(info.utf8),
+                announce: nil, announceList: [], creationDate: nil,
+                comment: nil, createdBy: nil, expectedInfoHash: nil
+            )
+        }
+    }
+
+    @Test("single-file Int64.max length with a sane piece length throws on inconsistent count, not trap")
+    func singleFileMaxLengthSanePieceLengthThrows() throws {
+        // `length = Int64.max`, valid 16 KiB piece length. The ceiling-division for
+        // the expected piece count must NOT overflow (modulo form), and the supplied
+        // single hash won't match the (astronomical) expected count → throw cleanly.
+        let maxInt = String(Int64.max)
+        let info = "d6:lengthi\(maxInt)e4:name1:a12:piece lengthi16384e6:pieces20:\(Self.oneHash)e"
+        #expect(throws: TorrentKitError.self) {
+            _ = try MetainfoParser.parse(
+                infoBytes: Array(info.utf8),
+                announce: nil, announceList: [], creationDate: nil,
+                comment: nil, createdBy: nil, expectedInfoHash: nil
+            )
+        }
+    }
+
+    @Test("negative file length and negative piece length are rejected")
+    func negativeLengthsRejected() throws {
+        // Negative single-file length.
+        let negLen = "d6:lengthi-1e4:name1:a12:piece lengthi16384e6:pieces20:\(Self.oneHash)e"
+        #expect(throws: TorrentKitError.self) {
+            _ = try MetainfoParser.parse(
+                infoBytes: Array(negLen.utf8),
+                announce: nil, announceList: [], creationDate: nil,
+                comment: nil, createdBy: nil, expectedInfoHash: nil
+            )
+        }
+        // Negative piece length.
+        let negPiece = "d6:lengthi3e4:name1:a12:piece lengthi-16384e6:pieces20:\(Self.oneHash)e"
+        #expect(throws: TorrentKitError.self) {
+            _ = try MetainfoParser.parse(
+                infoBytes: Array(negPiece.utf8),
+                announce: nil, announceList: [], creationDate: nil,
+                comment: nil, createdBy: nil, expectedInfoHash: nil
+            )
+        }
+        // Zero piece length (division-by-zero guard).
+        let zeroPiece = "d6:lengthi3e4:name1:a12:piece lengthi0e6:pieces20:\(Self.oneHash)e"
+        #expect(throws: TorrentKitError.self) {
+            _ = try MetainfoParser.parse(
+                infoBytes: Array(zeroPiece.utf8),
+                announce: nil, announceList: [], creationDate: nil,
+                comment: nil, createdBy: nil, expectedInfoHash: nil
+            )
+        }
+        // Negative multi-file entry length.
+        let negEntry = "d5:filesld6:lengthi-5e4:pathl1:aeee4:name1:m12:piece lengthi16384e6:pieces20:\(Self.oneHash)e"
+        #expect(throws: TorrentKitError.self) {
+            _ = try MetainfoParser.parse(
+                infoBytes: Array(negEntry.utf8),
+                announce: nil, announceList: [], creationDate: nil,
+                comment: nil, createdBy: nil, expectedInfoHash: nil
+            )
+        }
+    }
+
+    @Test("an oversized-but-finite piece length above the sane bound is rejected")
+    func oversizedPieceLengthRejected() throws {
+        // 2 GiB piece length (> 1 GiB bound). Throws even though it fits Int64.
+        let info = "d6:lengthi3e4:name1:a12:piece lengthi2147483648e6:pieces20:\(Self.oneHash)e"
+        #expect(throws: TorrentKitError.self) {
+            _ = try MetainfoParser.parse(
+                infoBytes: Array(info.utf8),
+                announce: nil, announceList: [], creationDate: nil,
+                comment: nil, createdBy: nil, expectedInfoHash: nil
+            )
+        }
+    }
+
     @Test("round-trips through info-dictionary-bytes path")
     func infoBytesPath() throws {
         let full = try TorrentMetainfo(decoding: Fixtures.bytes(Fixtures.SingleFile.fileName))

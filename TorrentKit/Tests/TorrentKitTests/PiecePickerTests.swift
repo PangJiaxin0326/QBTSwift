@@ -165,6 +165,66 @@ struct PiecePickerTests {
         #expect(await picker.isExpected(BlockRequest(piece: 0, offset: 0, length: 16 * 1024), from: peer) == false)
     }
 
+    // MARK: - N-7 (round 2): claimDelivery consumes a block atomically (no re-claim)
+
+    @Test("claimDelivery accepts a block once and rejects a same-block re-delivery")
+    func claimDeliveryIsSingleShot() async {
+        // 2 pieces, threshold 2 → endgame from the start, so a block is broadcast to
+        // both peers and both can pass `isExpected` — the window N-7 describes.
+        let picker = Self.makePicker(pieceCount: 2, endgameThreshold: 2)
+        #expect(await picker.isEndgame)
+        let peerA = PeerToken(1)
+        let peerB = PeerToken(2)
+        let have = Self.fullBitfield(2)
+        await picker.peerHas(have, peer: peerA)
+        await picker.peerHas(have, peer: peerB)
+        let aReqs = await picker.nextRequests(for: peerA, peerHave: have, pipelineDepth: 2)
+        let bReqs = await picker.nextRequests(for: peerB, peerHave: have, pipelineDepth: 2)
+        // A block both peers hold in-flight.
+        let block = aReqs.first { req in bReqs.contains { $0.piece == req.piece && $0.offset == req.offset } }!
+
+        // Both deliveries individually pass isExpected (endgame, both are holders).
+        #expect(await picker.isExpected(block, from: peerA))
+        #expect(await picker.isExpected(block, from: peerB))
+
+        // First claim succeeds and yields a cancel for the other holder (peer B).
+        let firstClaim = await picker.claimDelivery(block, from: peerA)
+        #expect(firstClaim != nil)
+        #expect(firstClaim?.cancellations.contains { $0.0 == peerB } == true)
+        // The second, same-block delivery is now refused — in-flight was consumed.
+        #expect(await picker.claimDelivery(block, from: peerB) == nil)
+        #expect(await picker.isExpected(block, from: peerB) == false)
+
+        // After the (single) write, the receipt flag flips exactly once.
+        #expect(await picker.markWritten(block) == true)
+        #expect(await picker.markWritten(block) == false)
+    }
+
+    // MARK: - B/N-6 (round 2): an oversized / misaligned block is not expected
+
+    @Test("an oversized or misaligned block is rejected by isExpected")
+    func oversizedBlockRejected() async {
+        // 1 piece, 4 blocks of 16 KiB.
+        let picker = Self.makePicker(pieceCount: 1, pieceLength: 4 * 16 * 1024)
+        let peer = PeerToken(1)
+        let have = Self.fullBitfield(1)
+        await picker.peerHas(have, peer: peer)
+        let reqs = await picker.nextRequests(for: peer, peerHave: have, pipelineDepth: 4)
+        let requested = reqs[0]
+        // The exact requested geometry is expected.
+        #expect(await picker.isExpected(requested, from: peer))
+        // Same (piece, offset) but an oversized length (would spill into adjacent
+        // blocks / the next piece on disk) is NOT expected — this is the B/N-6 gate.
+        let oversized = BlockRequest(piece: requested.piece, offset: requested.offset, length: 32 * 1024)
+        #expect(await picker.isExpected(oversized, from: peer) == false)
+        // A length far past the piece is likewise rejected.
+        let huge = BlockRequest(piece: requested.piece, offset: requested.offset, length: 1 << 20)
+        #expect(await picker.isExpected(huge, from: peer) == false)
+        // A non-block-aligned offset (off by one) is rejected too.
+        let misaligned = BlockRequest(piece: requested.piece, offset: requested.offset + 1, length: 16 * 1024)
+        #expect(await picker.isExpected(misaligned, from: peer) == false)
+    }
+
     @Test("a failed piece re-arms its blocks for re-request")
     func failedPieceReArms() async {
         let picker = Self.makePicker(pieceCount: 1, pieceLength: 2 * 16 * 1024)

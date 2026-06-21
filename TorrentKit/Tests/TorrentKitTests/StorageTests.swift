@@ -242,6 +242,106 @@ struct StorageTests {
         }
     }
 
+    // MARK: - B/N-6 (round 2): an oversized block must not cross into an adjacent piece
+
+    @Test("writeBlock refuses a block whose length spills past its piece into the next piece")
+    func writeBlockRefusesCrossPieceSpill() async throws {
+        let (metainfo, sourceRoot, content) = try await Self.makeMultiFileSource()
+        defer { try? FileManager.default.removeItem(at: sourceRoot) }
+        #expect(metainfo.pieceCount >= 3)
+
+        let downloadDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tk-dl-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: downloadDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: downloadDir) }
+
+        let store = try PieceStore(metainfo: metainfo, saveDirectory: downloadDir)
+        try await store.prepare()
+
+        // Write every piece correctly, then verify they all pass.
+        let stream = Data(content.reduce(into: [UInt8]()) { $0.append(contentsOf: $1) })
+        for piece in 0..<metainfo.pieceCount {
+            let size = metainfo.pieceSize(at: piece)
+            let global = Int(Int64(piece) * Int64(metainfo.pieceLength))
+            try await store.writeBlock(piece: piece, offset: 0, bytes: Array(stream[global..<(global + size)]))
+        }
+        for piece in 0..<metainfo.pieceCount {
+            #expect(try await store.verifyPiece(piece))
+        }
+
+        // A hostile, oversized block for piece 0: offset 0, length = one whole piece
+        // PLUS the first 8 KiB of piece 1 — `offset+length` exceeds pieceSize(0) but
+        // fits within the torrent. Pre-fix this passed `validateRange` and clobbered
+        // piece 1 on disk (silent corruption). It must now THROW and write nothing.
+        let p0 = metainfo.pieceSize(at: 0)
+        let spill = p0 + 8 * 1024
+        let garbage = [UInt8](repeating: 0xAB, count: spill)
+        await #expect(throws: TorrentKitError.self) {
+            try await store.writeBlock(piece: 0, offset: 0, bytes: garbage)
+        }
+        // Adjacent piece 1 is untouched: it still verifies.
+        #expect(try await store.verifyPiece(1))
+        #expect(try await store.verifyPiece(0))
+
+        // A block at a non-zero offset that overruns the piece tail is also refused.
+        await #expect(throws: TorrentKitError.self) {
+            try await store.writeBlock(piece: 0, offset: p0 - 4 * 1024, bytes: [UInt8](repeating: 0xCD, count: 16 * 1024))
+        }
+        #expect(try await store.verifyPiece(0))
+        #expect(try await store.verifyPiece(1))
+    }
+
+    @Test("writeBlock refuses a block that overruns the short last piece")
+    func writeBlockRefusesLastPieceOverrun() async throws {
+        // Single-file torrent with a deliberately short last piece.
+        let pieceLength = 16 * 1024
+        let total = 3 * pieceLength + 848 // 4 pieces; last is 848 bytes.
+        let bytes = Self.deterministic(total, seed: 7)
+        let sourceRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tk-last-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: sourceRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: sourceRoot) }
+        let file = sourceRoot.appendingPathComponent("payload.bin")
+        try Data(bytes).write(to: file)
+
+        let created = try await TorrentCreator(contentURL: file, pieceLength: pieceLength).create()
+        let metainfo = created.metainfo
+        let lastPiece = metainfo.pieceCount - 1
+        #expect(metainfo.pieceSize(at: lastPiece) == 848)
+
+        let downloadDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tk-dl-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: downloadDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: downloadDir) }
+        let store = try PieceStore(metainfo: metainfo, saveDirectory: downloadDir)
+        try await store.prepare()
+
+        // Write every piece correctly first (so the last short piece is verifiable).
+        for piece in 0..<metainfo.pieceCount {
+            let size = metainfo.pieceSize(at: piece)
+            let global = Int(Int64(piece) * Int64(pieceLength))
+            try await store.writeBlock(piece: piece, offset: 0, bytes: Array(bytes[global..<(global + size)]))
+        }
+        #expect(try await store.verifyPiece(lastPiece))
+
+        // A block claiming a full 16 KiB for the 848-byte last piece overruns it
+        // (offset 0, length 16 KiB > pieceSize). It must throw — and must not write
+        // past totalLength either.
+        await #expect(throws: TorrentKitError.self) {
+            try await store.writeBlock(piece: lastPiece, offset: 0, bytes: [UInt8](repeating: 0xEE, count: 16 * 1024))
+        }
+
+        // The real corruption vector for a *short* tail: an oversized block on the
+        // piece BEFORE the last (offset 0, length 2 pieces) would spill 16 KiB into
+        // the short last piece. It must throw and leave the last piece intact.
+        let beforeLast = lastPiece - 1
+        await #expect(throws: TorrentKitError.self) {
+            try await store.writeBlock(piece: beforeLast, offset: 0, bytes: [UInt8](repeating: 0xEE, count: 2 * pieceLength))
+        }
+        #expect(try await store.verifyPiece(lastPiece))
+        #expect(try await store.verifyPiece(beforeLast))
+    }
+
     @Test("PieceStore.readBlock rejects an out-of-range piece index without trapping")
     func readBlockRejectsHostilePiece() async throws {
         let (metainfo, sourceRoot, _) = try await Self.makeMultiFileSource()

@@ -224,7 +224,10 @@ it is an actor to serialize disk access and make rate/ordering reasoning local.
     `ftruncate`; APFS gives sparse regions for free.
   - `func writeBlock(piece: Int, offset: Int, bytes: [UInt8]) async throws` —
     splits the block across files as needed, positions with `FileHandle.seek`/
-    pwrite-style writes.
+    pwrite-style writes. Bounds the write to the *single* target piece
+    (`offset + bytes.count <= pieceSize(at: piece)`) and throws on a block that
+    would cross into an adjacent piece, so a hostile oversized `.piece` cannot
+    silently corrupt an already-verified neighbour.
   - `func readBlock(piece: Int, offset: Int, length: Int) async throws -> [UInt8]`
     — for serving data to peers (seeding) and re-hashing.
   - `func verifyPiece(_ index: Int) async throws -> Bool` — read full piece,

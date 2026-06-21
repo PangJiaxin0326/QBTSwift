@@ -519,20 +519,23 @@ actor ManagedTorrent: PeerConnectionDelegate {
         // from this peer, or — in endgame — broadcast to several peers) may be
         // written or allowed to flip picker state. This stops a hostile/buggy peer
         // from overwriting good bytes or stalling a piece with garbage we never
-        // asked for. `writeBlock` independently bounds the piece index, but we must
-        // also not let an unsolicited (but in-range) block touch disk.
-        guard await picker.isExpected(block, from: token) else { return }
+        // asked for, and rejects an oversized block whose length would spill into an
+        // adjacent piece. `claimDelivery` does the gate *and* consumes the in-flight
+        // holders atomically (one actor hop, no suspension), capturing any endgame
+        // cancels — so a concurrent same-block delivery can't slip a redundant write
+        // through the old isExpected→write→markReceived window. `writeBlock` also
+        // independently bounds the write to its own piece as defence in depth.
+        guard let claim = await picker.claimDelivery(block, from: token) else { return }
         do {
             try await store.writeBlock(piece: block.piece, offset: block.offset, bytes: bytes)
         } catch {
+            // Write failed: the in-flight holders were already consumed and the
+            // receipt flag was never set, so the block is re-requestable next pump.
             return
         }
-        // Compute endgame cancels *before* marking received (which clears the
-        // in-flight holders the cancel set is derived from).
-        let cancels = await picker.cancellations(forReceived: block, receivingPeer: token)
-        let newlyReceived = await picker.markReceived(block)
+        let newlyReceived = await picker.markWritten(block)
         if newlyReceived {
-            for (peerToken, req) in cancels {
+            for (peerToken, req) in claim.cancellations {
                 await connections[peerToken]?.sendCancel(req)
             }
         }
