@@ -39,6 +39,19 @@ struct PeerMessageDecoder {
         return messages
     }
 
+    /// Appends bytes to the buffer **without** framing them into messages.
+    ///
+    /// Used to stash bytes the peer coalesced after its handshake (e.g. its
+    /// extension handshake / bitfield) when we are not yet ready to dispatch
+    /// messages — the owning connection frames them later via ``drainBuffered()``.
+    ///
+    /// This must NOT frame eagerly: ``push(_:)`` removes framed messages from the
+    /// buffer and returns them, so framing here and discarding the result would
+    /// silently drop those coalesced messages.
+    mutating func buffer(_ bytes: [UInt8]) {
+        buffer.append(contentsOf: bytes)
+    }
+
     /// Frames any complete messages already in the buffer without adding bytes.
     ///
     /// Used after the handshake to process messages that arrived coalesced with

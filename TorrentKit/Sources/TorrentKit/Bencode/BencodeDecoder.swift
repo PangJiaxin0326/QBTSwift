@@ -30,12 +30,31 @@ public enum Bencode {
     /// (and reporting) trailing bytes. Used where a bencoded control dict is
     /// immediately followed by raw payload (BEP-9 ut_metadata `data`).
     ///
+    /// - Parameter lenientKeyOrder: when `true`, dictionaries are NOT required to
+    ///   have ascending keys. Wire-control dicts (BEP-10 extension handshake,
+    ///   BEP-9 ut_metadata) are transient and never hashed, and real-world clients
+    ///   do not always sort their keys; rejecting them on order alone breaks
+    ///   interop. The default (`false`) preserves the strict canonical-order check
+    ///   required for byte-exact `info`-dictionary hashing.
     /// - Returns: the parsed value and the number of bytes it consumed (so the
     ///   caller can slice the trailing raw payload as `bytes[consumed...]`).
-    public static func decodePrefix(_ bytes: [UInt8]) throws(BencodeError) -> (value: BencodeValue, consumed: Int) {
-        var parser = Parser(bytes: bytes)
+    public static func decodePrefix(
+        _ bytes: [UInt8],
+        lenientKeyOrder: Bool = false
+    ) throws(BencodeError) -> (value: BencodeValue, consumed: Int) {
+        var parser = Parser(bytes: bytes, lenientKeyOrder: lenientKeyOrder)
         let value = try parser.parseValue(depth: 0, captureInfo: false)
         return (value, parser.index)
+    }
+
+    /// Decodes a single top-level bencoded value with a relaxed dictionary
+    /// key-order rule (see ``decodePrefix(_:lenientKeyOrder:)``). For transient
+    /// wire-control dicts only — never for `info`-dictionary hashing.
+    public static func decodeLenient(_ bytes: [UInt8]) throws(BencodeError) -> BencodeValue {
+        var parser = Parser(bytes: bytes, lenientKeyOrder: true)
+        let value = try parser.parseValue(depth: 0, captureInfo: false)
+        guard parser.isAtEnd else { throw BencodeError.trailingData }
+        return value
     }
 
     /// Decodes a top-level value and additionally reports the byte range of the
@@ -59,6 +78,14 @@ extension Bencode {
         var index: Int = 0
         /// The captured byte range of the top-level `info` dictionary value.
         var infoRange: Range<Int>?
+        /// When `true`, dictionaries may have non-ascending keys (used only for
+        /// transient wire-control dicts, never for `info`-dictionary hashing).
+        let lenientKeyOrder: Bool
+
+        init(bytes: [UInt8], lenientKeyOrder: Bool = false) {
+            self.bytes = bytes
+            self.lenientKeyOrder = lenientKeyOrder
+        }
 
         private static let maxDepth = 100
 
@@ -199,8 +226,11 @@ extension Bencode {
                 // Keys must be byte strings.
                 guard isDigit(bytes[index]) else { throw BencodeError.invalidLength }
                 let key = try parseByteString()
-                // Strict ascending key order (raw byte comparison).
-                if let previous = previousKey, !Self.keyLess(previous, key) {
+                // Strict ascending key order (raw byte comparison) — required for
+                // byte-exact `info`-dict hashing. Relaxed only for transient
+                // wire-control dicts, whose key order is not under our control and
+                // which are never re-hashed.
+                if !lenientKeyOrder, let previous = previousKey, !Self.keyLess(previous, key) {
                     throw BencodeError.unsortedKeys
                 }
                 previousKey = key

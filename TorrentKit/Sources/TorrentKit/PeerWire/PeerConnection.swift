@@ -211,7 +211,10 @@ actor PeerConnection {
             if let prefetched {
                 try validate(prefetched.handshake)
                 if !prefetched.trailing.isEmpty {
-                    _ = try decoder.push(prefetched.trailing)
+                    // Buffer (do NOT frame): the router may have read bytes the peer
+                    // coalesced after its handshake. Framing-and-discarding here would
+                    // drop them; `drainBufferedMessages()` frames them after setup.
+                    decoder.buffer(prefetched.trailing)
                 }
             } else {
                 let theirs = try await readHandshake()
@@ -230,10 +233,16 @@ actor PeerConnection {
             buffer.append(contentsOf: chunk)
         }
         let handshakeBytes = Array(buffer[0..<Handshake.byteCount])
-        // Any extra bytes belong to the message stream; feed them to the decoder.
+        // Any extra bytes belong to the message stream; stash them in the decoder
+        // *without* framing. Real peers routinely coalesce their extension handshake
+        // (and bitfield/haves) into the same TCP segment as the BT handshake; these
+        // bytes are framed later by `drainBufferedMessages()` once setup completes.
+        // (Framing here and discarding the result would silently drop them — that
+        // was the BEP-9 interop bug: the peer's ut_metadata handshake was lost, so
+        // metadata was never fetched.)
         if buffer.count > Handshake.byteCount {
             let extra = Array(buffer[Handshake.byteCount...])
-            _ = try decoder.push(extra)  // buffered for after setup
+            decoder.buffer(extra)
         }
         return try Handshake.decode(handshakeBytes)
     }
@@ -517,6 +526,8 @@ actor PeerConnection {
     private func requestMissingMetadata() async {
         guard let exchange = metadataExchange, let peerID = peerUTMetadataID, !requestedMetadata else { return }
         requestedMetadata = true
+        // Address requests with the *peer's* advertised ut_metadata id, not our local
+        // one — real peers pick their own id (commonly 2 or 3, not 1).
         for piece in exchange.missingPieces {
             let payload = UTMetadataMessage.request(piece: piece).encodePayload()
             try? await transport.send(PeerMessage.extended(id: peerID, payload: payload).encode())

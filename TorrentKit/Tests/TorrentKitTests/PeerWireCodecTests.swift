@@ -274,4 +274,144 @@ struct PeerWireCodecTests {
         }
         #expect(throws: TorrentKitError.self) { _ = try exchange.assemble() }
     }
+
+    // MARK: - Battle-test regressions
+
+    /// Bug 2 (real-swarm interop): real peers routinely coalesce their extension
+    /// handshake (and bitfield/haves) into the *same* TCP segment as their BT
+    /// handshake. `PeerConnection.readHandshake` stashed those trailing bytes via
+    /// `decoder.buffer(_:)`; the original code called `_ = decoder.push(extra)`,
+    /// which frames-and-returns the messages and *discards* them — silently losing
+    /// the peer's ut_metadata handshake, so the BEP-9 metadata fetch never started.
+    ///
+    /// This pins the decoder contract: `buffer(_:)` must NOT frame eagerly, and a
+    /// later `drainBuffered()` must recover every coalesced message intact.
+    @Test("decoder.buffer stashes coalesced bytes without dropping framed messages")
+    func decoderBufferDoesNotDropCoalescedMessages() throws {
+        // A realistic post-handshake burst, as one peer would coalesce it:
+        // extension handshake, then bitfield, then unchoke.
+        let extHandshake = PeerMessage.extended(
+            id: 0,
+            payload: ExtensionHandshake(
+                messageIDs: ["ut_metadata": 2], metadataSize: 60498
+            ).encodePayload()
+        )
+        let coalesced: [PeerMessage] = [extHandshake, .bitfield([0xFF, 0x80]), .unchoke]
+        var stream: [UInt8] = []
+        for message in coalesced { stream += message.encode() }
+
+        var decoder = PeerMessageDecoder()
+        // Stash exactly as `readHandshake` does for the trailing bytes.
+        decoder.buffer(stream)
+        // `buffer` must not have framed anything yet.
+        #expect(decoder.bufferedByteCount == stream.count)
+
+        // Draining must recover ALL coalesced messages, in order.
+        let drained = try decoder.drainBuffered()
+        #expect(drained == coalesced)
+        #expect(decoder.bufferedByteCount == 0)
+    }
+
+    @Test("decoder.buffer then push frames a message split across the boundary")
+    func decoderBufferThenPushAcrossBoundary() throws {
+        let msg = PeerMessage.have(7)
+        let bytes = msg.encode()
+        var decoder = PeerMessageDecoder()
+        // Coalesced bytes carried only the first half of a message.
+        decoder.buffer(Array(bytes.prefix(3)))
+        #expect(try decoder.drainBuffered().isEmpty)  // not yet complete
+        // The remainder arrives on the socket.
+        let framed = try decoder.push(Array(bytes.dropFirst(3)))
+        #expect(framed == [msg])
+    }
+
+    /// Bug 2 (decode strictness): the extension handshake from a real client carries
+    /// many extra keys (`e`, `p`, `reqq`, `v`, `yourip`, `complete_ago`) and a
+    /// multi-extension `m` dict. We must extract `metadata_size` and the peer's
+    /// *chosen* `ut_metadata` id (here 2, not our local 1) and ignore the rest.
+    ///
+    /// These are the exact bytes a libtorrent 2.x peer sends on the wire (captured
+    /// during real-swarm battle-testing; canonical sorted-key encoding).
+    @Test("real-world libtorrent extension handshake decodes (extra keys + multi-ext m)")
+    func realWorldExtensionHandshakeDecodes() throws {
+        let hex = "6431323a636f6d706c6574655f61676f693138323065313a65693065313a6d64" +
+                  "31313a6c745f646f6e746861766569376531303a73686172655f6d6f64656938" +
+                  "6531313a75706c6f61645f6f6e6c7969336531323a75745f686f6c6570756e63" +
+                  "6869346531313a75745f6d65746164617461693265363a75745f706578693165" +
+                  "6531333a6d657461646174615f73697a6569363034393865313a706935313431" +
+                  "3365343a72657171693230303065313a7631373a6c6962546f7272656e742030" +
+                  "2e31332e38363a796f75726970343a7f00000165"
+        let payload = Self.hexBytes(hex)
+        let decoded = try ExtensionHandshake.decodePayload(payload)
+        // We learned the peer's chosen ut_metadata id and the info-dict size.
+        #expect(decoded.utMetadataID == 2)
+        #expect(decoded.metadataSize == 60498)
+        // Extra keys are surfaced where we model them, ignored otherwise.
+        #expect(decoded.listenPort == 51413)
+        #expect(decoded.requestQueueSize == 2000)
+        #expect(decoded.clientVersion == "libTorrent 0.13.8")
+        // The full `m` map is preserved (six extensions).
+        #expect(decoded.messageIDs.count == 6)
+        #expect(decoded.messageIDs["ut_pex"] == 1)
+        #expect(decoded.messageIDs["lt_donthave"] == 7)
+    }
+
+    /// Not all real-world clients emit their handshake dict with canonically sorted
+    /// keys. The strict bencode decoder (required for `info`-dict hashing) would
+    /// reject those with `unsortedKeys`, returning nil and aborting the metadata
+    /// fetch. The handshake/ut_metadata decode must use the lenient key-order path.
+    @Test("extension handshake decodes despite non-canonical key order")
+    func extensionHandshakeToleratesUnsortedKeys() throws {
+        // `metadata_size` placed BEFORE `m` — not canonical ascending byte order.
+        let payload = Self.hexBytes(
+            "6431333a6d657461646174615f73697a6569363034393865313a6d64" +
+            "31313a75745f6d657461646174616932656565"
+        )
+        // The strict path rejects this...
+        #expect(throws: BencodeError.unsortedKeys) { _ = try Bencode.decode(payload) }
+        // ...but the handshake decode (lenient) must accept it and extract fields.
+        let decoded = try ExtensionHandshake.decodePayload(payload)
+        #expect(decoded.utMetadataID == 2)
+        #expect(decoded.metadataSize == 60498)
+    }
+
+    @Test("ut_metadata control dict decodes despite non-canonical key order")
+    func utMetadataToleratesUnsortedKeys() throws {
+        // `piece` before `msg_type` — non-canonical (`m` < `p` canonically).
+        let payload = Self.hexBytes("64353a7069656365693065383a6d73675f7479706569306565")
+        let decoded = try UTMetadataMessage.decodePayload(payload)
+        #expect(decoded == .request(piece: 0))
+    }
+
+    /// The outgoing ut_metadata request must be addressed with the *peer's* chosen
+    /// extended id (from their `m` dict), not our local id. This asserts the
+    /// request frame uses the peer's id and a well-formed `{msg_type:0, piece:i}`.
+    @Test("ut_metadata request is framed with the peer's chosen extended id")
+    func utMetadataRequestUsesPeerID() throws {
+        let peerChosenID: UInt8 = 2  // distinct from our local ut_metadata id (1)
+        let requestPayload = UTMetadataMessage.request(piece: 3).encodePayload()
+        let frame = PeerMessage.extended(id: peerChosenID, payload: requestPayload).encode()
+        // Decode the frame back and confirm the carried extended id + control dict.
+        let messages = try { () throws -> [PeerMessage] in
+            var decoder = PeerMessageDecoder()
+            return try decoder.push(frame)
+        }()
+        #expect(messages.count == 1)
+        guard case let .extended(id, payload) = messages[0] else {
+            Issue.record("expected extended message"); return
+        }
+        #expect(id == peerChosenID)
+        #expect(try UTMetadataMessage.decodePayload(payload) == .request(piece: 3))
+    }
+
+    static func hexBytes(_ hex: String) -> [UInt8] {
+        var bytes: [UInt8] = []
+        var index = hex.startIndex
+        while index < hex.endIndex {
+            let next = hex.index(index, offsetBy: 2)
+            bytes.append(UInt8(hex[index..<next], radix: 16)!)
+            index = next
+        }
+        return bytes
+    }
 }

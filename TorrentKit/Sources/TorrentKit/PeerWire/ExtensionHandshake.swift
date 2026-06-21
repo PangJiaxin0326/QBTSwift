@@ -75,7 +75,12 @@ struct ExtensionHandshake: Sendable, Equatable {
     static func decodePayload(_ payload: [UInt8]) throws(PeerWireError) -> ExtensionHandshake {
         let value: BencodeValue
         do {
-            value = try Bencode.decode(payload)
+            // Lenient key order: real-world clients do not all sort their handshake
+            // (and `m`) dict keys canonically. This dict is a transient control
+            // message, never re-hashed, so accepting any key order is safe and is
+            // required for interop — a strict decode would reject conforming peers
+            // and abort the BEP-9 metadata fetch.
+            value = try Bencode.decodeLenient(payload)
         } catch {
             throw .malformedMessage("extension handshake bencode")
         }
@@ -166,7 +171,9 @@ enum UTMetadataMessage: Sendable, Equatable {
         // raw bytes (the `data` chunk) are separated out.
         let (value, consumed): (BencodeValue, Int)
         do {
-            (value, consumed) = try Bencode.decodePrefix(payload)
+            // Lenient key order (see `ExtensionHandshake.decodePayload`): the
+            // ut_metadata control dict is transient and never re-hashed.
+            (value, consumed) = try Bencode.decodePrefix(payload, lenientKeyOrder: true)
         } catch {
             throw .malformedMessage("ut_metadata bencode")
         }
