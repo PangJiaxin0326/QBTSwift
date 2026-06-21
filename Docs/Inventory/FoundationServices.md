@@ -23,7 +23,7 @@ Behavior retained:
 - Logs are kept in insertion order and trimmed to a configured maximum.
 - Consumers can fetch only entries appended after the last ID they saw.
 - Log consumers can subscribe to append/clear events and streams can be finished during shutdown.
-- The main app dependency container now wires the log service into the main-window and Logs & Statistics views.
+- The main app dependency container wires the log service into the main-window flow. _(The Logs & Statistics view that also consumed it was removed in cleanup iteration 1; `AppLogService` is retained for core download/transfer logging.)_
 - Settings reads are type-specific and do not coerce between stored value kinds.
 - Settings only become dirty when a value actually changes or an existing key is removed.
 

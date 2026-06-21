@@ -9,7 +9,6 @@ struct AppEnvironment {
     let watchedFolderService: WatchedTorrentFolderService
     let preferencesRepository: PreferencesRepository
     let logService: AppLogService
-    let statisticsService: SessionStatisticsService
     let platformIntegrationService: any MacOSPlatformIntegrating
     let sessionSettingsApplier: any TorrentSessionSettingsApplying
     let initialPreferences: AppPreferences
@@ -24,7 +23,6 @@ struct AppEnvironment {
             watchedFolderService: WatchedTorrentFolderService(),
             preferencesRepository: PreferencesRepository(userDefaults: .standard),
             logService: AppLogService(),
-            statisticsService: SessionStatisticsService(),
             platformIntegrationService: MacOSPlatformIntegrationService(runtime: LiveMacOSPlatformRuntimeAdapter()),
             sessionSettingsApplier: torrentEngine,
             initialPreferences: AppPreferences.defaults(downloadsDirectory: AppDirectories.defaultDownloadsDirectoryOrTemporary())
@@ -39,7 +37,6 @@ struct AppEnvironment {
         watchedFolderService: WatchedTorrentFolderService(),
         preferencesRepository: PreferencesRepository(),
         logService: AppLogService(),
-        statisticsService: SessionStatisticsService(),
         platformIntegrationService: MacOSPlatformIntegrationService(),
         sessionSettingsApplier: NoopTorrentSessionSettingsApplier(),
         initialPreferences: AppPreferences.defaults(downloadsDirectory: URL(fileURLWithPath: "/Users/example/Downloads", isDirectory: true))
@@ -55,7 +52,6 @@ struct AppEnvironment {
             downloadsDirectoryProvider: AppDirectories.defaultDownloadsDirectory,
             preferencesRepository: preferencesRepository,
             logService: logService,
-            statisticsService: statisticsService,
             platformIntegrationService: platformIntegrationService,
             sessionSettingsApplier: sessionSettingsApplier,
             preferences: initialPreferences

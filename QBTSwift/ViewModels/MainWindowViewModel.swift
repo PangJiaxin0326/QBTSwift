@@ -37,7 +37,6 @@ final class MainWindowViewModel {
     @ObservationIgnored private let preferencesRepository: PreferencesRepository?
     @ObservationIgnored private let platformService: any TorrentWorkflowPlatformServicing
     @ObservationIgnored private let logService: AppLogService
-    @ObservationIgnored private let statisticsService: SessionStatisticsService
     @ObservationIgnored private let platformIntegrationService: any MacOSPlatformIntegrating
     @ObservationIgnored private let sessionSettingsApplier: any TorrentSessionSettingsApplying
     @ObservationIgnored private let externalOpenRouter = ExternalTorrentOpenRouter()
@@ -68,7 +67,6 @@ final class MainWindowViewModel {
     private static let torrentFileByteLimit = 100 * 1024 * 1024
 
     var searchText = ""
-    var selectedSection: MainWindowSection = .transfers
     var sortOrder: [KeyPathComparator<TorrentSnapshot>] = MainWindowViewModel.defaultSortOrder
     var selectedFilterID: SidebarFilter.ID = .all
     var selectedTorrentIDs: Set<TorrentID> = []
@@ -103,7 +101,6 @@ final class MainWindowViewModel {
     private(set) var torrents: [TorrentSnapshot]
     private(set) var summary: SessionSummary
     private(set) var preferences: AppPreferences
-    let logsAndStatisticsViewModel: LogsAndStatisticsViewModel
 
     init(
         torrentListService: any TorrentListServicing,
@@ -115,7 +112,6 @@ final class MainWindowViewModel {
         preferencesRepository: PreferencesRepository? = nil,
         platformService: any TorrentWorkflowPlatformServicing = MacTorrentWorkflowPlatformService(),
         logService: AppLogService = AppLogService(),
-        statisticsService: SessionStatisticsService = SessionStatisticsService(),
         platformIntegrationService: any MacOSPlatformIntegrating = MacOSPlatformIntegrationService(),
         sessionSettingsApplier: (any TorrentSessionSettingsApplying)? = nil,
         sessionSettingsSchedulerIntervalNanoseconds: UInt64? = nil,
@@ -130,7 +126,6 @@ final class MainWindowViewModel {
         self.preferencesRepository = preferencesRepository
         self.platformService = platformService
         self.logService = logService
-        self.statisticsService = statisticsService
         self.platformIntegrationService = platformIntegrationService
         self.sessionSettingsApplier = sessionSettingsApplier ?? (torrentEngine as? any TorrentSessionSettingsApplying) ?? NoopTorrentSessionSettingsApplier()
         self.sessionSettingsSchedulerIntervalNanoseconds = sessionSettingsSchedulerIntervalNanoseconds
@@ -138,10 +133,6 @@ final class MainWindowViewModel {
 
         let defaultPreferences = preferences ?? AppPreferences.defaults(
             downloadsDirectory: (try? downloadsDirectoryProvider()) ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-        )
-        self.logsAndStatisticsViewModel = LogsAndStatisticsViewModel(
-            logService: logService,
-            statisticsService: statisticsService
         )
         self.preferences = defaultPreferences
 
@@ -154,7 +145,7 @@ final class MainWindowViewModel {
         summary = SessionSummary(torrents: initialTorrents)
         applyRestorableRecordMetadata(persistedRecords)
         updateKnownSavePaths(from: initialTorrents)
-        recordSpeedSample(summary: summary)
+        appendSpeedSample(summary: summary)
         appendLog("Main window initialized.", level: .info, subsystem: "App")
         resetPendingAddOptionsFromPreferences()
     }
@@ -283,14 +274,6 @@ final class MainWindowViewModel {
 
     var visibleTransferColumns: Set<TransferListColumn> {
         preferences.transferList.visibleColumns
-    }
-
-    func showTransfers() {
-        selectedSection = .transfers
-    }
-
-    func showLogsAndStatistics() {
-        selectedSection = .logsAndStatistics
     }
 
     @discardableResult
@@ -546,7 +529,7 @@ final class MainWindowViewModel {
         torrents = Self.mergedSnapshots(primary: serviceTorrents, secondary: visiblePersistedTorrents)
         summary = SessionSummary(torrents: torrents)
         updateKnownSavePaths(from: torrents)
-        recordSpeedSample(summary: summary)
+        appendSpeedSample(summary: summary)
     }
 
     func restorePersistedTorrentSessions() async {
@@ -2204,15 +2187,6 @@ final class MainWindowViewModel {
         return magnetURI(for: record.snapshot)
     }
 
-    private func recordSpeedSample(summary: SessionSummary, at date: Date = Date()) {
-        appendSpeedSample(summary: summary, at: date)
-
-        let statisticsService = statisticsService
-        Task {
-            await statisticsService.record(summary: summary, at: date)
-        }
-    }
-
     private func appendLog(_ message: String, level: AppLogLevel = .info, subsystem: String? = nil) {
         let logService = logService
         Task {
@@ -2251,9 +2225,7 @@ final class MainWindowViewModel {
             upsertEngineSnapshot(snapshot)
         }
         if snapshots.isEmpty == false {
-            let date = Date()
-            appendSpeedSample(summary: summary, at: date)
-            await statisticsService.record(summary: summary, at: date)
+            appendSpeedSample(summary: summary)
         }
     }
 

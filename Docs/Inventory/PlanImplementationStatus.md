@@ -1,5 +1,7 @@
 # PLAN.md Implementation Status
 
+> **Cleanup note (iteration 1):** QBTSwift is now scoped solely to downloading torrents and magnets. The following subsystems and their UI/tests have been **removed** and the sections below describing them are historical only: **RSS** (feeds, auto-downloader), **Search** (Swift-native providers, Nova/Python policy), **Logs & Statistics** (`SessionStatisticsService`, the Logs & Statistics view/view-model, and the top-level section switcher), **qBittorrent settings Import**, **Packaging readiness audit**, and the **WebUI decision** stub. `AppLogService` is retained for core download/transfer logging. The proxy "Use for RSS" preference toggle (`useProxyForRSS` / `NetworkProxyUse.rss`) remains as part of the kept Preferences/proxy surface.
+
 ## Scope
 
 This pass implements the nearest working Swift-native fallback for every PLAN.md checklist block that can be handled inside the current macOS app scope. Upstream `qBittorrent/` remained read-only reference material; all implementation and verification work happened in `QBTSwift/`.

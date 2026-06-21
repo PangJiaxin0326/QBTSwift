@@ -5,17 +5,7 @@ struct MainWindowView: View {
     @Bindable var viewModel: MainWindowViewModel
 
     var body: some View {
-        Group {
-            switch viewModel.selectedSection {
-            case .transfers:
-                transfersView
-            case .logsAndStatistics:
-                LogsAndStatisticsView(
-                    viewModel: viewModel.logsAndStatisticsViewModel,
-                    summary: viewModel.summary
-                )
-            }
-        }
+        transfersView
         .sheet(isPresented: $viewModel.isAddLinkSheetPresented) {
             AddLinkSheetView(viewModel: viewModel)
                 .interactiveDismissDisabled(viewModel.isAddingMagnet)
@@ -60,14 +50,9 @@ struct MainWindowView: View {
             viewModel.handleExternalOpen(url)
         }
         .toolbar {
-            sectionToolbar
-
-            if viewModel.selectedSection == .transfers {
-                transferToolbar
-            }
+            transferToolbar
         }
         .focusedValue(\.torrentCommandActions, torrentCommandActions)
-        .focusedSceneValue(\.appNavigationActions, appNavigationActions)
     }
 
     private var transfersView: some View {
@@ -123,20 +108,6 @@ struct MainWindowView: View {
     }
 
     @ToolbarContentBuilder
-    private var sectionToolbar: some ToolbarContent {
-        ToolbarItem {
-            Picker("Section", selection: $viewModel.selectedSection) {
-                ForEach(MainWindowSection.allCases) { section in
-                    Label(section.title, systemImage: section.systemImage)
-                        .tag(section)
-                }
-            }
-            .pickerStyle(.segmented)
-            .frame(width: 260)
-        }
-    }
-
-    @ToolbarContentBuilder
     private var transferToolbar: some ToolbarContent {
         ToolbarItemGroup {
             Button {
@@ -180,18 +151,6 @@ struct MainWindowView: View {
             }
             .disabled(viewModel.canRemoveSelectedTorrent == false)
         }
-    }
-
-    private var appNavigationActions: AppNavigationActions {
-        AppNavigationActions(
-            showTransfers: {
-                viewModel.showTransfers()
-            },
-            showLogsAndStatistics: {
-                viewModel.showLogsAndStatistics()
-            },
-            selectedSection: viewModel.selectedSection
-        )
     }
 
     private var torrentCommandActions: TorrentCommandActions {

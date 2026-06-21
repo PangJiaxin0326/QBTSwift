@@ -46,7 +46,7 @@ Implemented in Swift:
 - Live libtorrent status mapping distinguishes active uploading/downloading from stalled uploading/downloading, preserves bridge-reported force-start state across refreshes, and clears rates for paused or finished events.
 - `MainWindowView` includes a lower selected-torrent details pane modeled after upstream properties. `TorrentDetailsView` covers General, Trackers, Files, Peers, Web Seeds, and Pieces surfaces using Swift-native snapshot models.
 - `TorrentDetailsView` now includes a Speed tab. `MainWindowViewModel` records transient session-wide download/upload speed samples from `SessionSummary`, appends one aggregate sample per status refresh, and trims the graph history without persisting transient rate data.
-- `MainWindowView` exposes a top-level Logs & Statistics section in the native toolbar selector. `QBTSwiftCommands` maps `Command-4` to that section, and `MainWindowViewModel` appends execution-log entries for startup and common transfer actions.
+- _(Removed in cleanup iteration 1.)_ The Logs & Statistics section, its toolbar/section selector, and the `Command-4`/`Command-1` navigation were removed; the app now shows a single Transfers view. `MainWindowViewModel` still appends execution-log entries (via `AppLogService`) for startup and common transfer actions.
 - `TorrentSnapshot` carries restored/live save-path information for details display, and `DownloadRecordStore` restores save paths from SwiftData records.
 - `MainWindowView` exposes toolbar and Delete-key/menu removal for visible transfer selections.
 - `MainWindowViewModel` presents a confirmation sheet, defaults to keeping downloaded files, supports an explicit delete-files opt-in, removes selected visible rows locally, deletes their SwiftData records, suppresses stale status events after removal, and avoids deleting selections hidden by search/filter.
@@ -109,9 +109,7 @@ Tests:
 - `MainWindowViewModelTests.startupAndRefreshDoNotRestoreForcedQueueForStoppedServiceSnapshot`
 - `LibtorrentTorrentEngineTests.bridgeMissingTorrentErrorMapsToEngineMissingTorrent`
 - `LibtorrentTorrentEngineTests.bridgeMissingTorrentErrorNormalizesToMissingTorrent`
-- `MainWindowViewModelTests.appNavigationCanSelectLogsAndStatisticsSection`
 - `MainWindowViewModelTests.addTorrentWorkflowAppendsExecutionLogEntry`
-- `MainWindowViewModelTests.logsAndStatisticsUseLatestRefreshSummaryForCurrentRates`
 
 Suggested Swift boundaries:
 

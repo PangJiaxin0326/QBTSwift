@@ -230,83 +230,6 @@ struct FeatureFallbackServicesTests {
         #expect(rule.tags == ["auto", "rss"])
     }
 
-    @Test func rssParserAndAutoDownloadRuleMapMatchingArticlesToAddRequests() throws {
-        let xml = """
-        <rss><channel>
-        <title>Linux ISOs</title>
-        <item>
-        <title>Show S01E03 1080p</title>
-        <link>magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&amp;dn=Show</link>
-        <pubDate>Mon, 01 Jan 2024 00:00:00 +0000</pubDate>
-        </item>
-        </channel></rss>
-        """
-        let feed = try RSSFeedParser().parse(Data(xml.utf8))
-        let feedURL = URL(string: "https://example.invalid/rss.xml")!
-        let rule = RSSAutoDownloadRule(
-            name: "Show",
-            mustContain: "Show",
-            mustNotContain: "CAM",
-            episodeFilter: "1x1-10;",
-            affectedFeedURLs: [feedURL],
-            ignoreDays: 0,
-            allowRepackOrProper: false,
-            addOptions: RSSAutoDownloadAddOptions(savePath: "/Downloads/RSS", startImmediately: false, category: "TV", tags: ["rss"])
-        )
-        let article = try #require(feed.articles.first)
-        let request = try #require(rule.addRequest(for: article))
-
-        #expect(feed.title == "Linux ISOs")
-        #expect(feed.unreadCount == 1)
-        #expect(rule.matches(article, feedURL: feedURL))
-        #expect(request.saveDirectory.path == "/Downloads/RSS")
-        #expect(request.category == "TV")
-        #expect(request.tags == ["rss"])
-        #expect(request.startImmediately == false)
-    }
-
-    @Test func searchServiceFiltersSortsAndRecordsHistory() async throws {
-        let provider = StaticSearchProvider(
-            plugin: SearchPlugin(id: "local", name: "Local", isEnabled: true),
-            results: [
-                SearchResult(id: "slow", title: "Ubuntu Minimal", sizeBytes: 10, seeders: 5, leechers: 1, downloadURL: URL(string: "magnet:?xt=urn:btih:slow")!, pluginID: "local"),
-                SearchResult(id: "fast", title: "Ubuntu Desktop", sizeBytes: 20, seeders: 50, leechers: 2, downloadURL: URL(string: "magnet:?xt=urn:btih:fast")!, pluginID: "local"),
-                SearchResult(id: "other", title: "Fedora", sizeBytes: 30, seeders: 500, leechers: 3, downloadURL: URL(string: "magnet:?xt=urn:btih:other")!, pluginID: "local")
-            ]
-        )
-        let service = SearchService(providers: [provider])
-
-        let results = try await service.search(query: "ubuntu")
-
-        #expect(results.map(\.id) == ["fast", "slow"])
-        #expect(await service.recentQueries() == ["ubuntu"])
-    }
-
-    @Test func statisticsAndPlatformServicesDeriveRuntimeState() async {
-        let summary = SessionSummary(torrents: TorrentSnapshot.previewTorrents)
-        let statistics = SessionStatisticsService(maximumSampleCount: 1)
-        await statistics.record(summary: summary, at: Date(timeIntervalSince1970: 1))
-        await statistics.record(summary: summary, at: Date(timeIntervalSince1970: 2))
-
-        let history = await statistics.history()
-        let diagnostics = await statistics.diagnosticsExport(summary: summary)
-
-        #expect(history.count == 1)
-        #expect(diagnostics.contains("Torrents: 2"))
-
-        let platform = MacOSPlatformIntegrationService()
-        var preferences = MacOSIntegrationPreferences.defaults
-        preferences.menuBarSpeedItemEnabled = true
-        preferences.inhibitSleepWhileActive = true
-        await platform.apply(summary: summary, preferences: preferences)
-        await platform.notify(title: "Finished", body: "Ubuntu", preferences: preferences)
-
-        #expect(await platform.dockBadge.title == "\(TransferFormatters.rate(summary.downloadRateBytesPerSecond)) / \(TransferFormatters.rate(summary.uploadRateBytesPerSecond))")
-        #expect(await platform.menuBarSpeed.isVisible)
-        #expect(await platform.isSleepInhibited)
-        #expect(await platform.notifications == ["Finished: Ubuntu"])
-    }
-
     @Test func torrentCreatorWritesBencodedSingleFileMetainfo() throws {
         let source = FileManager.default.temporaryDirectory.appending(path: "QBTSwiftCreatorSource.txt")
         let output = FileManager.default.temporaryDirectory.appending(path: "QBTSwiftCreatorSource.torrent")
@@ -367,53 +290,7 @@ struct FeatureFallbackServicesTests {
         #expect(text.contains("4:pathl5:Disc27:one.binee"))
     }
 
-    @Test func importPackagingWebUIDecisionAndAdvancedDiffsAreExplicit() {
-        let defaults = AppPreferences.defaults(downloadsDirectory: URL(fileURLWithPath: "/Default", isDirectory: true))
-        let imported = QBittorrentSettingsImporter().importPreferences(
-            from: Data(
-                """
-                Downloads\\SavePath=/Imported
-                Downloads\\StartInPause=true
-                General\\ConfirmTorrentDeletion=false
-                Connection\\Proxy\\Enabled=true
-                Connection\\Proxy\\Host=127.0.0.1
-                Connection\\Proxy\\Port=9050
-                """.utf8
-            ),
-            defaults: defaults
-        )
-
-        #expect(imported.downloads.defaultSavePath == "/Imported")
-        #expect(imported.downloads.startTransfersAfterAdding == false)
-        #expect(imported.confirmations.confirmTorrentRemoval == false)
-        #expect(imported.network.useProxy)
-        #expect(imported.network.proxyHost == "127.0.0.1")
-        #expect(imported.network.proxyPort == 9050)
-
-        let malformedImport = QBittorrentSettingsImporter().importPreferences(
-            from: Data(
-                """
-                Network\\Proxy\\Port=-1
-                BitTorrent\\Session\\Port=70000
-                BitTorrent\\Session\\MaxConnections=0
-                """.utf8
-            ),
-            defaults: defaults
-        )
-        #expect(malformedImport.network.proxyPort == defaults.network.proxyPort)
-        #expect(malformedImport.network.listenPort == defaults.network.listenPort)
-        #expect(malformedImport.advanced.maximumConnections == defaults.advanced.maximumConnections)
-
-        let report = PackagingReadinessAuditor().audit(
-            entitlements: [
-                "com.apple.security.app-sandbox": true,
-                "com.apple.security.network.client": true
-            ],
-            updateCheckEnabled: true
-        )
-        #expect(report.isReadyForNotarization)
-        #expect(report.warnings.contains("Update checks need a signed, HTTPS distribution policy before release."))
-
+    @Test func advancedSessionSettingsDiffReportsRuntimeChanges() {
         var updatedSessionSettings = TorrentSessionSettings.defaults
         updatedSessionSettings.connection.maximumConnections = 100
         updatedSessionSettings.bitTorrent.isDHTEnabled = false
@@ -422,8 +299,6 @@ struct FeatureFallbackServicesTests {
         #expect(diff.maximumConnectionsChanged)
         #expect(diff.dhtChanged)
         #expect(diff.localDiscoveryChanged)
-
-        #expect(WebUIDecision.current == .blockedByCurrentScope(reason: "AGENTS.md marks WebUI/API as reference-only for v1; implement after explicit scope expansion."))
     }
 }
 

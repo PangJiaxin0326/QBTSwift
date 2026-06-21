@@ -2,7 +2,6 @@ import SwiftUI
 
 struct QBTSwiftCommands: Commands {
     @FocusedValue(\.torrentCommandActions) private var torrentCommandActions
-    @FocusedValue(\.appNavigationActions) private var appNavigationActions
 
     var body: some Commands {
         CommandMenu("Torrent") {
@@ -100,20 +99,6 @@ struct QBTSwiftCommands: Commands {
                 }
             }
             .disabled(torrentCommandActions?.hasSelection != true)
-        }
-
-        CommandMenu("View") {
-            Button("Show Transfers") {
-                appNavigationActions?.showTransfers()
-            }
-                .keyboardShortcut("1", modifiers: [.command])
-                .disabled(appNavigationActions == nil)
-
-            Button("Show Logs & Statistics") {
-                appNavigationActions?.showLogsAndStatistics()
-            }
-                .keyboardShortcut("2", modifiers: [.command])
-                .disabled(appNavigationActions == nil)
         }
     }
 }

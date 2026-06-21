@@ -14,14 +14,6 @@ struct MainWindowViewModelTests {
         #expect(viewModel.summary.activeCount == 2)
     }
 
-    @Test func appNavigationCanSelectLogsAndStatisticsSection() {
-        let viewModel = MainWindowViewModel(torrentListService: InMemoryTorrentListService(snapshots: []))
-
-        viewModel.showLogsAndStatistics()
-
-        #expect(viewModel.selectedSection == .logsAndStatistics)
-    }
-
     @Test func applyingPreferencesAppliesTorrentSessionSettings() async throws {
         let defaults = AppPreferences.defaults(downloadsDirectory: URL(fileURLWithPath: "/Downloads", isDirectory: true))
         let applier = RecordingTorrentSessionSettingsApplier()
@@ -605,9 +597,9 @@ struct MainWindowViewModelTests {
         viewModel.pendingMagnetURI = "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&dn=Logged%20Add"
 
         await viewModel.addPendingMagnet()
-        await viewModel.logsAndStatisticsViewModel.refresh(summary: viewModel.summary)
+        let entries = await logService.entries()
 
-        #expect(viewModel.logsAndStatisticsViewModel.logEntries.contains { entry in
+        #expect(entries.contains { entry in
             entry.level == .notice
                 && entry.subsystem == "Transfers"
                 && entry.message == "Added torrent \"Logged Add\"."
@@ -640,26 +632,6 @@ struct MainWindowViewModelTests {
         #expect(viewModel.torrents.isEmpty)
         #expect(viewModel.addLinkStatusMessage == "Download canceled.")
         #expect(viewModel.addLinkErrorMessage == nil)
-    }
-
-    @Test func logsAndStatisticsUseLatestRefreshSummaryForCurrentRates() async {
-        let active = makeSnapshot(
-            id: "active-stats",
-            name: "Active Stats",
-            state: .downloading,
-            downloadRateBytesPerSecond: 12_345,
-            uploadRateBytesPerSecond: 6_789
-        )
-        let viewModel = MainWindowViewModel(
-            torrentListService: InMemoryTorrentListService(snapshots: [active])
-        )
-
-        viewModel.refresh()
-        await viewModel.logsAndStatisticsViewModel.refresh(summary: viewModel.summary)
-
-        #expect(viewModel.logsAndStatisticsViewModel.statisticsSnapshot.summary == viewModel.summary)
-        #expect(viewModel.logsAndStatisticsViewModel.statisticsSnapshot.currentDownloadRateBytesPerSecond == 12_345)
-        #expect(viewModel.logsAndStatisticsViewModel.statisticsSnapshot.currentUploadRateBytesPerSecond == 6_789)
     }
 
     @Test func externalMagnetOpenPrefillsAddLinkSheet() throws {
