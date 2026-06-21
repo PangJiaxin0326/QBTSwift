@@ -515,6 +515,13 @@ actor ManagedTorrent: PeerConnectionDelegate {
         // Byte accounting (cumulative + recent) is done in `account(down:up:)`,
         // which the connection calls alongside this; avoid double-counting here.
         guard let store, let picker, let metainfo else { return }
+        // Reject unsolicited blocks: only a block we actually requested (in-flight
+        // from this peer, or — in endgame — broadcast to several peers) may be
+        // written or allowed to flip picker state. This stops a hostile/buggy peer
+        // from overwriting good bytes or stalling a piece with garbage we never
+        // asked for. `writeBlock` independently bounds the piece index, but we must
+        // also not let an unsolicited (but in-range) block touch disk.
+        guard await picker.isExpected(block, from: token) else { return }
         do {
             try await store.writeBlock(piece: block.piece, offset: block.offset, bytes: bytes)
         } catch {

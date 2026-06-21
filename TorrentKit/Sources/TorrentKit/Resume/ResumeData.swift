@@ -134,6 +134,14 @@ public struct ResumeData: Sendable, Equatable {
         guard let bitfieldBytes = root["bitfield"]?.bytesValue else {
             throw TorrentKitError.invalidMetainfo("resume missing `bitfield`")
         }
+        // Bound `piece-count` against the bitfield it must match *before* it sizes
+        // any `Bitfield` (whose `(count + 7) / 8` would overflow/trap on a huge
+        // value). A `Bitfield` of `pieceCount` bits occupies `(pieceCount + 7) / 8`
+        // bytes, which must equal `bitfieldBytes.count`; anything else is a corrupt
+        // resume blob and is rejected so the caller falls back to a full recheck.
+        guard pieceCount <= Int64(bitfieldBytes.count) * 8 else {
+            throw TorrentKitError.invalidMetainfo("resume `piece-count` exceeds bitfield")
+        }
         let bitfield: Bitfield
         do {
             bitfield = try Bitfield(bytes: bitfieldBytes, count: Int(pieceCount))

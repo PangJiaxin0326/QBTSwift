@@ -18,6 +18,13 @@ protocol TorrentEngineServicing: Sendable {
     func snapshots() async -> [TorrentSnapshot]
     func refreshSnapshots() async throws -> [TorrentSnapshot]
     func events() async -> AsyncStream<TorrentEngineEvent>
+    /// Tears down the engine and any backing session at app teardown. Defaults to
+    /// a no-op for engines with no resources to release.
+    func shutdown() async
+}
+
+extension TorrentEngineServicing {
+    func shutdown() async {}
 }
 
 struct AddMagnetRequest: Hashable, Sendable {

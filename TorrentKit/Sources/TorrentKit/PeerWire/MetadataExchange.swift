@@ -19,6 +19,18 @@ final class MetadataExchange: @unchecked Sendable {
     /// The size of one metadata piece (BEP-9), independent of torrent pieces.
     static let pieceSize = 16 * 1024
 
+    /// The largest `info` dictionary we will ever fetch (BEP-9 `metadata_size`).
+    ///
+    /// A real `info` dict is at most a few MiB; 16 MiB is already generous. The
+    /// bound is enforced at the *accept* boundary (BEP-10 handshake decode) so a
+    /// hostile `metadata_size` can never drive an overflow or multi-GB allocation.
+    static let maxMetadataSize = 16 * 1024 * 1024
+
+    /// Whether `size` is a sane, fetchable metadata size (positive and bounded).
+    static func isValidMetadataSize(_ size: Int) -> Bool {
+        size > 0 && size <= maxMetadataSize
+    }
+
     let infoHash: InfoHash
     private(set) var totalSize: Int
     private let pieceCount: Int
@@ -26,11 +38,18 @@ final class MetadataExchange: @unchecked Sendable {
     private var received = 0
 
     /// Creates an exchange expecting `metadataSize` bytes of `info` dict.
+    ///
+    /// `metadataSize` is clamped to `[0, maxMetadataSize]` defensively so the
+    /// piece-count arithmetic can never overflow and the backing array can never
+    /// be sized beyond a sane bound, even if a caller skips the accept-boundary
+    /// check. An out-of-range size collapses to an empty (never-completing)
+    /// exchange rather than trapping or allocating.
     init(infoHash: InfoHash, metadataSize: Int) {
         self.infoHash = infoHash
-        self.totalSize = metadataSize
-        self.pieceCount = metadataSize <= 0 ? 0 : (metadataSize + Self.pieceSize - 1) / Self.pieceSize
-        self.pieces = Array(repeating: nil, count: max(0, pieceCount))
+        let bounded = Self.isValidMetadataSize(metadataSize) ? metadataSize : 0
+        self.totalSize = bounded
+        self.pieceCount = bounded <= 0 ? 0 : (bounded + Self.pieceSize - 1) / Self.pieceSize
+        self.pieces = Array(repeating: nil, count: pieceCount)
     }
 
     /// The number of metadata pieces to fetch.

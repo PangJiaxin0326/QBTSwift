@@ -66,6 +66,8 @@ actor PeerConnection {
     // Availability the peer advertised (sized once metadata is known).
     private var peerBitfield: Bitfield?
     private var pendingHaves: [Int] = []   // haves received before bitfield sizing
+    /// Upper bound on buffered pre-bitfield `have` indices (anti-DoS cap).
+    private static let maxPendingHaves = 1 << 20
     private var pendingBitfieldBytes: [UInt8]?  // raw bitfield received pre-metadata
     private var sentBitfield = false
 
@@ -315,7 +317,11 @@ actor PeerConnection {
                     peerBitfield?[index] = true
                     await delegate?.peer(token, hasPiece: index)
                 }
-            } else {
+            } else if pendingHaves.count < Self.maxPendingHaves {
+                // Buffer pre-bitfield `have`s, but cap the buffer: a peer that
+                // streams `have`s before (or instead of) its bitfield must not be
+                // able to grow this array without bound. Index validity is
+                // re-checked when the buffer is drained.
                 pendingHaves.append(index)
             }
             await expressInterestIfNeeded()
@@ -496,9 +502,12 @@ actor PeerConnection {
         if weHaveMetadata {
             await sendExtensionHandshakeIfSupported()
         }
-        // If we lack metadata and the peer advertised a size, start fetching.
+        // If we lack metadata and the peer advertised a sane size, start fetching.
+        // `metadataSize` is already clamped at the handshake-decode boundary; the
+        // explicit validity check here is defense-in-depth so a hostile value can
+        // never reach `MetadataExchange`.
         if !weHaveMetadata,
-           let size = handshake.metadataSize, size > 0,
+           let size = handshake.metadataSize, MetadataExchange.isValidMetadataSize(size),
            peerUTMetadataID != nil {
             metadataExchange = MetadataExchange(infoHash: context.infoHash, metadataSize: size)
             await requestMissingMetadata()

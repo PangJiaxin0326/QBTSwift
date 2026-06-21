@@ -38,30 +38,42 @@ final class PeerTransport: @unchecked Sendable {
     }
 
     /// Starts the connection and resolves once ready (or throws on failure).
+    ///
+    /// If the owning task is cancelled while we are suspended waiting for the
+    /// connection to come up, the cancellation handler cancels the socket, which
+    /// drives a `.cancelled` state and resumes the continuation exactly once —
+    /// so a cancelled dial unwinds deterministically instead of leaking.
     func start() async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            lock.lock()
-            startContinuation = continuation
-            lock.unlock()
-            connection.stateUpdateHandler = { [weak self] state in
-                guard let self else { return }
-                switch state {
-                case .ready:
-                    self.resumeStart(with: .success(()))
-                case let .failed(error):
-                    self.resumeStart(with: .failure(error))
-                case let .waiting(error):
-                    // For loopback dialing, a waiting state usually means the
-                    // listener isn't up yet; surface it as a failure so the dialer
-                    // can retry rather than hang.
-                    self.resumeStart(with: .failure(error))
-                case .cancelled:
-                    self.resumeStart(with: .failure(PeerWireError.connectionClosed))
-                default:
-                    break
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                lock.lock()
+                startContinuation = continuation
+                lock.unlock()
+                connection.stateUpdateHandler = { [weak self] state in
+                    guard let self else { return }
+                    switch state {
+                    case .ready:
+                        self.resumeStart(with: .success(()))
+                    case let .failed(error):
+                        self.resumeStart(with: .failure(error))
+                    case let .waiting(error):
+                        // For loopback dialing, a waiting state usually means the
+                        // listener isn't up yet; surface it as a failure so the dialer
+                        // can retry rather than hang.
+                        self.resumeStart(with: .failure(error))
+                    case .cancelled:
+                        self.resumeStart(with: .failure(PeerWireError.connectionClosed))
+                    default:
+                        break
+                    }
                 }
+                // If cancellation already fired before the handler was installed,
+                // tear down now so the continuation can't be stranded.
+                if Task.isCancelled { connection.cancel() }
+                connection.start(queue: queue)
             }
-            connection.start(queue: queue)
+        } onCancel: {
+            connection.cancel()
         }
     }
 

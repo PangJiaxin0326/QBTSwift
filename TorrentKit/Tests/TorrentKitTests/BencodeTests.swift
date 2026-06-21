@@ -67,6 +67,32 @@ struct BencodeTests {
         }
     }
 
+    // B-2 (round 1): a byte-string length prefix near `Int.max` must be rejected
+    // gracefully. Before the fix, `payloadStart + length` overflowed `Int` and
+    // trapped (`SIGABRT`) *before* the bounds check. `Bencode.decode` is the
+    // substrate for tracker/peer/DHT/.torrent/resume bytes, so this is a
+    // remotely-triggerable crash. It must throw, never trap.
+    @Test("rejects absurd byte-string length prefixes without trapping", arguments: [
+        "9223372036854775807:",          // Int.max — overflows payloadStart + length
+        "9223372036854775806:abc",       // Int.max - 1
+        "100000000000000:",              // 10^14, far beyond any real payload
+        "99999999999999999999999999:x",  // beyond Int64 — Int(...) returns nil
+        "18446744073709551616:y",        // 2^64
+    ])
+    func rejectsAbsurdStringLengths(_ input: String) {
+        #expect(throws: BencodeError.self) {
+            _ = try Bencode.decode(Array(input.utf8))
+        }
+    }
+
+    @Test("a length one past the buffer is rejected, exact-fit accepted")
+    func stringLengthBoundary() throws {
+        // "4:spam" is exactly 4 payload bytes — accepted.
+        #expect(try decode("4:spam") == .bytes(Array("spam".utf8)))
+        // "5:spam" claims one more byte than exists — must throw, not trap.
+        #expect(throws: BencodeError.self) { _ = try Bencode.decode(Array("5:spam".utf8)) }
+    }
+
     // MARK: - Lists and dictionaries
 
     @Test("decodes nested structures")

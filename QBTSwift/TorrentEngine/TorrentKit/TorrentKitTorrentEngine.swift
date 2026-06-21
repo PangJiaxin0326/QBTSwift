@@ -54,6 +54,24 @@ actor TorrentKitTorrentEngine: TorrentEngineServicing, TorrentSessionSettingsApp
         return session
     }
 
+    /// Tears down the engine: stops event forwarding, finishes every subscriber
+    /// stream, and shuts down the underlying `Session` (torrents, DHT, listener,
+    /// and its multicast continuations). Idempotent and safe to call once at app
+    /// teardown; the engine must not be reused afterward.
+    func shutdown() async {
+        streamsAreFinished = true
+        eventForwardingTask?.cancel()
+        eventForwardingTask = nil
+        for continuation in continuations.values {
+            continuation.finish()
+        }
+        continuations.removeAll()
+        if let session {
+            await session.shutdown()
+        }
+        session = nil
+    }
+
     /// Forwards `Session.events()` into the app's engine event stream, applying the
     /// metadata side-table and removed-id suppression, and keeping the registry in
     /// sync with periodic engine updates.

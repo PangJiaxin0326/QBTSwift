@@ -88,7 +88,12 @@ struct ExtensionHandshake: Sendable, Equatable {
             }
         }
         var metadataSize: Int?
-        if let size = value["metadata_size"]?.integerValue, size >= 0 {
+        // Clamp `metadata_size` at the accept boundary: a remote peer fully
+        // controls this field, and an unbounded value would later overflow the
+        // metadata-piece arithmetic or drive a multi-GB allocation. Only accept a
+        // sane, fetchable size; an out-of-range value is treated as "not advertised".
+        if let size = value["metadata_size"]?.integerValue,
+           size > 0, size <= Int64(MetadataExchange.maxMetadataSize) {
             metadataSize = Int(size)
         }
         var listenPort: UInt16?

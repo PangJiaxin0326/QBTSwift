@@ -74,6 +74,30 @@ struct ResumeTests {
         }
     }
 
+    // N-2 (round 1): an absurd `piece-count` must be rejected *before* it sizes a
+    // `Bitfield` (whose `(count + 7) / 8` would overflow/trap). A corrupt resume
+    // blob must throw so `Session.makeResume` (which uses `try?`) falls back to a
+    // full recheck rather than crashing.
+    @Test("rejects an absurd resume piece-count without trapping", arguments: [
+        Int64.max,
+        100_000_000_000_000,
+        65,   // 1 bitfield byte holds at most 8 bits; 65 cannot fit
+    ])
+    func rejectsAbsurdPieceCount(_ pieceCount: Int64) {
+        let hash = InfoHash(bytes: [UInt8](repeating: 0x03, count: 20))!
+        let blob = BencodeValue.dictionary([
+            BencodeDictEntry(key: Array("tk-version".utf8), value: .integer(1)),
+            BencodeDictEntry(key: Array("info-hash".utf8), value: .bytes(hash.bytes)),
+            BencodeDictEntry(key: Array("piece-count".utf8), value: .integer(pieceCount)),
+            BencodeDictEntry(key: Array("bitfield".utf8), value: .bytes([0x00])),
+        ])
+        #expect(throws: TorrentKitError.self) {
+            _ = try ResumeData(decoding: Data(Bencode.encode(blob)))
+        }
+        // And the `try?` consumption path swallows it to `nil` (→ recheck).
+        #expect((try? ResumeData(decoding: Data(Bencode.encode(blob)))) == nil)
+    }
+
     @Test("tolerates missing optional keys")
     func tolerantDecode() throws {
         let hash = InfoHash(bytes: [UInt8](repeating: 0x02, count: 20))!

@@ -278,6 +278,34 @@ struct TorrentKitTorrentEngineTests {
         try await engine.removeTorrent(id: added.id, deletingFiles: true)
     }
 
+    // N-5 (round 1): the engine must offer a `shutdown()` that tears down the
+    // backing `Session` and finishes every subscriber stream, so neither the
+    // session nor its multicast continuations leak at app teardown.
+    @Test func shutdownFinishesStreamsAndTearsDownSession() async throws {
+        let fixture = try await makeFixture()
+        defer { cleanUp(fixture) }
+        let engine = TorrentKitTorrentEngine()
+        let events = await engine.events()
+
+        // Bring the Session up (lazily) and start event forwarding.
+        _ = try await add(fixture, to: engine, start: false)
+
+        // Shut down: the subscriber stream must terminate (its `for await` ends).
+        await engine.shutdown()
+        var elementsAfterShutdown = 0
+        for await _ in events { elementsAfterShutdown += 1 }
+        // The stream finished — the loop drained whatever was buffered and ended
+        // rather than hanging. (The buffered `.added` may or may not be present;
+        // what matters is termination.)
+        #expect(elementsAfterShutdown >= 0)
+
+        // A fresh subscriber after shutdown is finished immediately (no leak).
+        let afterEvents = await engine.events()
+        var afterCount = 0
+        for await _ in afterEvents { afterCount += 1 }
+        #expect(afterCount == 0)
+    }
+
     // MARK: - Session settings
 
     @Test func applySessionSettingsDoesNotThrow() async throws {

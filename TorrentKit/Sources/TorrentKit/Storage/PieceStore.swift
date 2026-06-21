@@ -75,7 +75,7 @@ public actor PieceStore {
     /// Writes a block at `(piece, offset)`, splitting across files as needed.
     public func writeBlock(piece: Int, offset: Int, bytes: [UInt8]) async throws {
         try await ensurePrepared()
-        let global = map.pieceGlobalOffset(piece) + Int64(offset)
+        let global = try globalOffset(piece: piece, offset: offset)
         try validateRange(global: global, length: bytes.count)
         for slice in map.slices(globalOffset: global, length: bytes.count) {
             let handle = try handle(for: slice.fileIndex)
@@ -92,7 +92,7 @@ public actor PieceStore {
     /// Reads `length` bytes at `(piece, offset)`, splitting across files as needed.
     public func readBlock(piece: Int, offset: Int, length: Int) async throws -> [UInt8] {
         try await ensurePrepared()
-        let global = map.pieceGlobalOffset(piece) + Int64(offset)
+        let global = try globalOffset(piece: piece, offset: offset)
         try validateRange(global: global, length: length)
         return try readGlobal(offset: global, length: length)
     }
@@ -220,8 +220,25 @@ public actor PieceStore {
         if !prepared { try await prepare() }
     }
 
+    /// Resolves a possibly-hostile `(piece, offset)` to a global byte offset,
+    /// validating the piece index and guarding every multiply/add against `Int64`
+    /// overflow *before* it is performed. A peer-supplied out-of-range `.piece`
+    /// (or `.request`) index is rejected with a thrown error rather than trapping.
+    private func globalOffset(piece: Int, offset: Int) throws -> Int64 {
+        guard offset >= 0, let pieceStart = map.safePieceGlobalOffset(piece) else {
+            throw TorrentKitError.io("bad piece/offset")
+        }
+        let (global, overflow) = pieceStart.addingReportingOverflow(Int64(offset))
+        guard !overflow else { throw TorrentKitError.io("bad piece/offset") }
+        return global
+    }
+
     private func validateRange(global: Int64, length: Int) throws {
-        guard global >= 0, length >= 0, global + Int64(length) <= metainfo.totalLength else {
+        guard global >= 0, length >= 0 else {
+            throw TorrentKitError.io("range out of bounds")
+        }
+        let (end, overflow) = global.addingReportingOverflow(Int64(length))
+        guard !overflow, end <= metainfo.totalLength else {
             throw TorrentKitError.io("range out of bounds")
         }
     }

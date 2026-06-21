@@ -37,25 +37,35 @@ final class ListenSocket: @unchecked Sendable {
     }
 
     /// Starts listening and resolves once the port is bound (or fails).
+    ///
+    /// A cancellation while suspended cancels the listener, driving a `.cancelled`
+    /// state that resumes the continuation exactly once — no leak on cancel.
     func start() async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let box = ContinuationBox(continuation)
-            listener.stateUpdateHandler = { [weak self] state in
-                guard let self else { return }
-                switch state {
-                case .ready:
-                    self.boundPort = self.listener.port?.rawValue ?? 0
-                    box.resume(with: .success(()))
-                case let .failed(error):
-                    box.resume(with: .failure(TorrentKitError.network("listen failed: \(error)")))
-                default:
-                    break
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let box = ContinuationBox(continuation)
+                listener.stateUpdateHandler = { [weak self] state in
+                    guard let self else { return }
+                    switch state {
+                    case .ready:
+                        self.boundPort = self.listener.port?.rawValue ?? 0
+                        box.resume(with: .success(()))
+                    case let .failed(error):
+                        box.resume(with: .failure(TorrentKitError.network("listen failed: \(error)")))
+                    case .cancelled:
+                        box.resume(with: .failure(TorrentKitError.cancelled))
+                    default:
+                        break
+                    }
                 }
+                listener.newConnectionHandler = { [onAccept] connection in
+                    onAccept(connection)
+                }
+                if Task.isCancelled { listener.cancel() }
+                listener.start(queue: queue)
             }
-            listener.newConnectionHandler = { [onAccept] connection in
-                onAccept(connection)
-            }
-            listener.start(queue: queue)
+        } onCancel: {
+            listener.cancel()
         }
     }
 

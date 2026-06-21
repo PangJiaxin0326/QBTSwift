@@ -171,4 +171,94 @@ struct StorageTests {
             #expect(bitfield[piece] == (piece % 2 == 0))
         }
     }
+
+    // MARK: - B-3 (round 1): hostile piece index must not trap
+
+    /// A synthetic single-file metainfo with a chosen (possibly huge) piece length.
+    /// Used to exercise the offset arithmetic in isolation, without writing files.
+    static func syntheticMetainfo(pieceCount: Int, pieceLength: Int) -> TorrentMetainfo {
+        let totalLength = Int64(pieceCount) * Int64(pieceLength)
+        let pieces = (0..<pieceCount).map { _ in PieceHash(bytes: [UInt8](repeating: 0, count: 20))! }
+        return TorrentMetainfo(
+            infoHash: InfoHash(bytes: [UInt8](repeating: 1, count: 20))!,
+            name: "synthetic",
+            pieceLength: pieceLength,
+            pieces: pieces,
+            totalLength: totalLength,
+            files: [MetainfoFile(path: ["synthetic"], length: totalLength, offset: 0)],
+            announce: nil,
+            announceList: [],
+            creationDate: nil,
+            comment: nil,
+            createdBy: nil,
+            isPrivate: false,
+            rawInfoBytes: [],
+            isSingleFile: true
+        )
+    }
+
+    @Test("safePieceGlobalOffset rejects out-of-range and overflowing indices")
+    func safeOffsetRejectsHostileIndex() {
+        // A legal-but-large piece length: `0xFFFFFFFF * 2 GiB` overflows Int64.
+        let map = PieceFileMap(metainfo: Self.syntheticMetainfo(pieceCount: 4, pieceLength: 1 << 30))
+        // In-range indices compute normally.
+        #expect(map.safePieceGlobalOffset(0) == 0)
+        #expect(map.safePieceGlobalOffset(3) == Int64(3) << 30)
+        // Out-of-range (incl. a max wire value) and negative indices are rejected,
+        // not multiplied (which would have overflowed and trapped).
+        #expect(map.safePieceGlobalOffset(4) == nil)
+        #expect(map.safePieceGlobalOffset(0xFFFFFFFF) == nil)
+        #expect(map.safePieceGlobalOffset(Int.max) == nil)
+        #expect(map.safePieceGlobalOffset(-1) == nil)
+    }
+
+    @Test("PieceStore.writeBlock rejects an out-of-range piece index without trapping")
+    func writeBlockRejectsHostilePiece() async throws {
+        let (metainfo, sourceRoot, _) = try await Self.makeMultiFileSource()
+        defer { try? FileManager.default.removeItem(at: sourceRoot) }
+        let downloadDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tk-dl-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: downloadDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: downloadDir) }
+
+        let store = try PieceStore(metainfo: metainfo, saveDirectory: downloadDir)
+        try await store.prepare()
+
+        let block = [UInt8](repeating: 0, count: 16)
+        // A max-wire piece index (0xFFFFFFFF) and a just-past-the-end index are
+        // rejected with a thrown error rather than overflowing the offset multiply.
+        await #expect(throws: TorrentKitError.self) {
+            try await store.writeBlock(piece: 0xFFFFFFFF, offset: 0, bytes: block)
+        }
+        await #expect(throws: TorrentKitError.self) {
+            try await store.writeBlock(piece: metainfo.pieceCount, offset: 0, bytes: block)
+        }
+        await #expect(throws: TorrentKitError.self) {
+            try await store.writeBlock(piece: -1, offset: 0, bytes: block)
+        }
+        // A hostile in-range piece but absurd offset is rejected too.
+        await #expect(throws: TorrentKitError.self) {
+            try await store.writeBlock(piece: 0, offset: Int.max, bytes: block)
+        }
+    }
+
+    @Test("PieceStore.readBlock rejects an out-of-range piece index without trapping")
+    func readBlockRejectsHostilePiece() async throws {
+        let (metainfo, sourceRoot, _) = try await Self.makeMultiFileSource()
+        defer { try? FileManager.default.removeItem(at: sourceRoot) }
+        let downloadDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tk-dl-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: downloadDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: downloadDir) }
+
+        let store = try PieceStore(metainfo: metainfo, saveDirectory: downloadDir)
+        try await store.prepare()
+
+        await #expect(throws: TorrentKitError.self) {
+            _ = try await store.readBlock(piece: 0xFFFFFFFF, offset: 0, length: 16)
+        }
+        await #expect(throws: TorrentKitError.self) {
+            _ = try await store.readBlock(piece: -1, offset: 0, length: 16)
+        }
+    }
 }

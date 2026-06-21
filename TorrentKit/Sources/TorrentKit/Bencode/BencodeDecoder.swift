@@ -156,8 +156,13 @@ extension Bencode {
             }
             index += 1 // consume ':'
             let payloadStart = index
+            // Bound the length *before* computing the end offset: a near-`Int.max`
+            // prefix would otherwise overflow `payloadStart + length` and trap. The
+            // payload can never exceed the bytes remaining after the ':'.
+            guard length <= bytes.count - payloadStart else {
+                throw BencodeError.unexpectedEnd
+            }
             let payloadEnd = payloadStart + length
-            guard payloadEnd <= bytes.count else { throw BencodeError.unexpectedEnd }
             index = payloadEnd
             return Array(bytes[payloadStart..<payloadEnd])
         }

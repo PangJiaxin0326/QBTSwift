@@ -67,8 +67,25 @@ struct PieceFileMap: Sendable {
     }
 
     /// The global byte offset where a piece begins.
+    ///
+    /// - Precondition: `index` is a valid piece index (`0 ..< pieceCount`). The
+    ///   multiply cannot overflow for an in-range index because the resulting
+    ///   offset is `< totalLength <= Int64.max`. Untrusted indices must be
+    ///   validated first (see ``safePieceGlobalOffset(_:)``).
     func pieceGlobalOffset(_ index: Int) -> Int64 {
         Int64(index) * Int64(metainfo.pieceLength)
+    }
+
+    /// The global byte offset where a piece begins, or `nil` if `index` is out of
+    /// range or the multiply would overflow `Int64`.
+    ///
+    /// Used on the untrusted-input path (a peer-supplied `.piece`/`.request`
+    /// index): the attacker controls `index`, so the multiply must be guarded
+    /// *before* it is performed rather than range-checked one line too late.
+    func safePieceGlobalOffset(_ index: Int) -> Int64? {
+        guard index >= 0, index < metainfo.pieceCount else { return nil }
+        let (offset, overflow) = Int64(index).multipliedReportingOverflow(by: Int64(metainfo.pieceLength))
+        return overflow ? nil : offset
     }
 
     /// The full path of a file on disk, rooted at the torrent's content directory.

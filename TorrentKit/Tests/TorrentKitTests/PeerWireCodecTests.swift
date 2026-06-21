@@ -147,6 +147,56 @@ struct PeerWireCodecTests {
         #expect(decoded.requestQueueSize == 250)
     }
 
+    // B-1 (round 1): a peer fully controls `metadata_size` in its BEP-10
+    // handshake. An unbounded value either overflowed the metadata-piece
+    // arithmetic (`SIGABRT`) or drove a multi-GB allocation (OOM). The decode
+    // boundary must reject anything outside `(0, 16 MiB]`, treating it as
+    // "not advertised" so no exchange is ever started for a hostile size.
+    @Test("extension handshake rejects an out-of-range metadata_size at decode", arguments: [
+        Int64.max,                       // overflows (size + pieceSize - 1)
+        100_000_000_000_000,             // 10^14 → ~49 GB allocation if honored
+        Int64(MetadataExchange.maxMetadataSize) + 1,  // one past the 16 MiB ceiling
+        0,                               // non-positive: nothing to fetch
+        -1,
+    ])
+    func handshakeRejectsHostileMetadataSize(_ size: Int64) throws {
+        let payload = Bencode.encode(.dictionary([
+            BencodeDictEntry(key: Array("m".utf8), value: .dictionary([
+                BencodeDictEntry(key: Array("ut_metadata".utf8), value: .integer(2)),
+            ])),
+            BencodeDictEntry(key: Array("metadata_size".utf8), value: .integer(size)),
+        ]))
+        let decoded = try ExtensionHandshake.decodePayload(payload)
+        // The hostile size is dropped; no fetch can be sized from it.
+        #expect(decoded.metadataSize == nil)
+    }
+
+    @Test("extension handshake accepts a sane metadata_size up to the ceiling")
+    func handshakeAcceptsSaneMetadataSize() throws {
+        for size in [1, 1234, MetadataExchange.maxMetadataSize] {
+            let payload = ExtensionHandshake(
+                messageIDs: ["ut_metadata": 2], metadataSize: size
+            ).encodePayload()
+            #expect(try ExtensionHandshake.decodePayload(payload).metadataSize == size)
+        }
+    }
+
+    @Test("MetadataExchange clamps a hostile size to an empty exchange (no trap, no alloc)", arguments: [
+        Int.max,
+        100_000_000_000_000,
+        MetadataExchange.maxMetadataSize + 1,
+        0,
+        -1,
+    ])
+    func metadataExchangeClampsHostileSize(_ size: Int) {
+        let infoHash = InfoHash(bytes: [UInt8](repeating: 0xAB, count: 20))!
+        // Before the fix this trapped (overflow) or allocated billions of slots.
+        let exchange = MetadataExchange(infoHash: infoHash, metadataSize: size)
+        #expect(exchange.numberOfPieces == 0)
+        #expect(exchange.hasKnownSize == false)
+        #expect(exchange.missingPieces.isEmpty)
+    }
+
     // MARK: - ut_metadata (BEP-9)
 
     @Test("ut_metadata request/data/reject control dicts round-trip")

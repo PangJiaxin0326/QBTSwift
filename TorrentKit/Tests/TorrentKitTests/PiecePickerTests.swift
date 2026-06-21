@@ -129,6 +129,42 @@ struct PiecePickerTests {
         #expect(cancels.contains { $0.0 == peerB && $0.1.piece == block.piece && $0.1.offset == block.offset })
     }
 
+    // MARK: - M-1 (round 1): unsolicited blocks must not be accepted
+
+    @Test("an unrequested block is not expected and never flips received state")
+    func unsolicitedBlockRejected() async {
+        let picker = Self.makePicker(pieceCount: 3)
+        let peer = PeerToken(1)
+        let have = Self.fullBitfield(3)
+        await picker.peerHas(have, peer: peer)
+
+        // Nothing has been requested yet: a block for any piece is unsolicited.
+        let unsolicited = BlockRequest(piece: 2, offset: 0, length: 16 * 1024)
+        #expect(await picker.isExpected(unsolicited, from: peer) == false)
+        // It must not become "received" — the piece stays incomplete/needed.
+        #expect(await picker.isPieceFullyReceived(2) == false)
+
+        // Now actually request a block, then prove the requested one *is* expected
+        // (from the requesting peer) while a different, unrequested block is not.
+        let reqs = await picker.nextRequests(for: peer, peerHave: have, pipelineDepth: 1)
+        let requested = reqs[0]
+        #expect(await picker.isExpected(requested, from: peer))
+        // Outside endgame, a delivery from a peer we did NOT request from is rejected.
+        let otherPeer = PeerToken(2)
+        #expect(await picker.isExpected(requested, from: otherPeer) == false)
+    }
+
+    @Test("a block for an already-owned piece is not expected")
+    func ownedPieceBlockRejected() async {
+        let picker = Self.makePicker(pieceCount: 2)
+        let peer = PeerToken(1)
+        let have = Self.fullBitfield(2)
+        await picker.peerHas(have, peer: peer)
+        await picker.markPieceComplete(0)
+        // Even a syntactically valid block for a completed piece is unsolicited.
+        #expect(await picker.isExpected(BlockRequest(piece: 0, offset: 0, length: 16 * 1024), from: peer) == false)
+    }
+
     @Test("a failed piece re-arms its blocks for re-request")
     func failedPieceReArms() async {
         let picker = Self.makePicker(pieceCount: 1, pieceLength: 2 * 16 * 1024)

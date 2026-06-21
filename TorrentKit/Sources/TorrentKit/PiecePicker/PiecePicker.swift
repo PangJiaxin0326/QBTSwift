@@ -150,6 +150,27 @@ actor PiecePicker {
 
     // MARK: - Receipt
 
+    /// Whether `block` is a legitimate, currently-outstanding request — i.e. it
+    /// maps to a real (piece, blockIndex) we still need and that is in-flight from
+    /// at least one peer. `receivingPeer` is honored outside endgame (the block
+    /// must have been requested from *that* peer); during endgame the same block is
+    /// broadcast to several peers, so a delivery from any holder is accepted.
+    ///
+    /// Used to reject unsolicited `.piece` blocks before they are written to disk
+    /// or allowed to flip picker `received` state.
+    func isExpected(_ block: BlockRequest, from receivingPeer: PeerToken) -> Bool {
+        let blockIndex = block.offset / blockLength
+        guard block.piece >= 0, block.piece < pieceCount,
+              blockIndex >= 0, blockIndex < pieceBlocks[block.piece].blockCount else {
+            return false
+        }
+        // Already have the whole piece: nothing is outstanding for it.
+        if have[block.piece] { return false }
+        let key = BlockKey(piece: block.piece, blockIndex: blockIndex)
+        guard let holders = inFlight[key], !holders.isEmpty else { return false }
+        return isEndgame || holders.contains(receivingPeer)
+    }
+
     /// Marks a block received; clears its in-flight holders and decrements their
     /// outstanding counts. Returns whether the block was newly received.
     @discardableResult
