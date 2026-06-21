@@ -240,7 +240,7 @@ struct AdvancedPreferences: Equatable, Sendable {
         self.dhtBootstrapNodes = dhtBootstrapNodes
     }
 
-    static let defaultDHTBootstrapNodes = "dht.libtorrent.org:25401,dht.transmissionbt.com:6881,router.bittorrent.com:6881"
+    static let defaultDHTBootstrapNodes = "router.bittorrent.com:6881,dht.transmissionbt.com:6881,router.utorrent.com:6881"
 
     static let defaults = AdvancedPreferences(
         maximumConnections: 500,

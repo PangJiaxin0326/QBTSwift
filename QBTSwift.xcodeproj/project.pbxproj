@@ -6,6 +6,11 @@
 	objectVersion = 100;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		DDDD0003DDDD0003DDDD0003 /* TorrentKit in Frameworks */ = {isa = PBXBuildFile; productRef = DDDD0002DDDD0002DDDD0002 /* TorrentKit */; };
+		DDDD0005DDDD0005DDDD0005 /* TorrentKit in Frameworks */ = {isa = PBXBuildFile; productRef = DDDD0004DDDD0004DDDD0004 /* TorrentKit */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		17B428232FA20E9A00714777 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -51,11 +56,13 @@
 		17B428102FA20E9900714777 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
+				DDDD0003DDDD0003DDDD0003 /* TorrentKit in Frameworks */,
 			);
 		};
 		17B4281F2FA20E9A00714777 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
+				DDDD0005DDDD0005DDDD0005 /* TorrentKit in Frameworks */,
 			);
 		};
 /* End PBXFrameworksBuildPhase section */
@@ -96,6 +103,9 @@
 				17B428152FA20E9900714777 /* QBTSwift */,
 			);
 			name = QBTSwift;
+			packageProductDependencies = (
+				DDDD0002DDDD0002DDDD0002 /* TorrentKit */,
+			);
 			productName = QBTSwift;
 			productReference = 17B428132FA20E9900714777 /* QBTSwift.app */;
 			productType = "com.apple.product-type.application";
@@ -117,6 +127,9 @@
 				17B428252FA20E9A00714777 /* QBTSwiftTests */,
 			);
 			name = QBTSwiftTests;
+			packageProductDependencies = (
+				DDDD0004DDDD0004DDDD0004 /* TorrentKit */,
+			);
 			productName = QBTSwiftTests;
 			productReference = 17B428222FA20E9A00714777 /* QBTSwiftTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
@@ -149,6 +162,9 @@
 			);
 			mainGroup = 17B4280A2FA20E9900714777;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				DDDD0001DDDD0001DDDD0001 /* XCLocalSwiftPackageReference "TorrentKit" */,
+			);
 			preferredProjectObjectVersion = 100;
 			productRefGroup = 17B428142FA20E9900714777 /* Products */;
 			projectDirPath = "";
@@ -328,24 +344,10 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readwrite;
 				GENERATE_INFOPLIST_FILE = NO;
-				HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					/opt/homebrew/include,
-					"/opt/homebrew/opt/libtorrent-rasterbar/include",
-					/opt/homebrew/opt/boost/include,
-				);
 				INFOPLIST_FILE = QBTSwift/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				LIBRARY_SEARCH_PATHS = (
-					"$(inherited)",
-					"/opt/homebrew/opt/libtorrent-rasterbar/lib",
-				);
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
 				MARKETING_VERSION = 1.0;
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"-ltorrent-rasterbar",
-				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.pangjiaxin.QBTSwift;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -355,7 +357,6 @@
 				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/QBTSwift/TorrentEngine/Libtorrent/CBridge";
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 6.0;
 			};
@@ -378,24 +379,10 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readwrite;
 				GENERATE_INFOPLIST_FILE = NO;
-				HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					/opt/homebrew/include,
-					"/opt/homebrew/opt/libtorrent-rasterbar/include",
-					/opt/homebrew/opt/boost/include,
-				);
 				INFOPLIST_FILE = QBTSwift/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				LIBRARY_SEARCH_PATHS = (
-					"$(inherited)",
-					"/opt/homebrew/opt/libtorrent-rasterbar/lib",
-				);
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
 				MARKETING_VERSION = 1.0;
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"-ltorrent-rasterbar",
-				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.pangjiaxin.QBTSwift;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -405,7 +392,6 @@
 				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/QBTSwift/TorrentEngine/Libtorrent/CBridge";
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 6.0;
 			};
@@ -428,7 +414,6 @@
 				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/QBTSwift/TorrentEngine/Libtorrent/CBridge";
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 6.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/QBTSwift.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/QBTSwift";
@@ -452,7 +437,6 @@
 				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_INCLUDE_PATHS = "$(inherited) $(SRCROOT)/QBTSwift/TorrentEngine/Libtorrent/CBridge";
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 6.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/QBTSwift.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/QBTSwift";
@@ -487,6 +471,26 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		DDDD0001DDDD0001DDDD0001 /* XCLocalSwiftPackageReference "TorrentKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = TorrentKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		DDDD0002DDDD0002DDDD0002 /* TorrentKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = DDDD0001DDDD0001DDDD0001 /* XCLocalSwiftPackageReference "TorrentKit" */;
+			productName = TorrentKit;
+		};
+		DDDD0004DDDD0004DDDD0004 /* TorrentKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = DDDD0001DDDD0001DDDD0001 /* XCLocalSwiftPackageReference "TorrentKit" */;
+			productName = TorrentKit;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 17B4280B2FA20E9900714777 /* Project object */;
 }

@@ -1,4 +1,5 @@
 import Foundation
+import TorrentKit
 
 @MainActor
 struct AppEnvironment {
@@ -14,7 +15,7 @@ struct AppEnvironment {
     let initialPreferences: AppPreferences
 
     static let live: AppEnvironment = {
-        let torrentEngine = LibtorrentTorrentEngine(downloader: LibtorrentDownloader())
+        let torrentEngine = TorrentKitTorrentEngine(configuration: .default)
         return AppEnvironment(
             torrentListService: InMemoryTorrentListService(snapshots: []),
             persistenceConfiguration: .appDefault,
