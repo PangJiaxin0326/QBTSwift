@@ -15,15 +15,14 @@ Swift target module:
 
 Swift contracts introduced:
 
-- `AppLogService` actor with bounded in-memory entries, monotonic entry IDs, incremental fetch by cursor, and `AsyncStream<AppLogEvent>` append/clear notifications.
+- `AppLogService` actor with bounded in-memory entries, monotonic entry IDs, and incremental fetch by cursor.
 - `SettingsStore` actor with typed `String`, `Bool`, `Int`, and `Double` values, explicit removal, dirty-key tracking, and in-memory `save()` dirty-state clearing.
 
 Behavior retained:
 
 - Logs are kept in insertion order and trimmed to a configured maximum.
 - Consumers can fetch only entries appended after the last ID they saw.
-- Log consumers can subscribe to append/clear events and streams can be finished during shutdown.
-- The main app dependency container wires the log service into the main-window flow. _(The Logs & Statistics view that also consumed it was removed in cleanup iteration 1; `AppLogService` is retained for core download/transfer logging.)_
+- The main app dependency container wires the log service into the main-window flow. _(The Logs & Statistics view that also consumed it was removed in cleanup iteration 1; the orphaned `AsyncStream<AppLogEvent>` event/clear API was removed in iteration 2. `AppLogService` is retained for core download/transfer logging via `append`/`entries`.)_
 - Settings reads are type-specific and do not coerce between stored value kinds.
 - Settings only become dirty when a value actually changes or an existing key is removed.
 

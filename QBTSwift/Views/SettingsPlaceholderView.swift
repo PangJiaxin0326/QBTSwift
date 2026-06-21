@@ -261,7 +261,6 @@ struct SettingsPlaceholderView: View {
 
             Section("Use Proxy For") {
                 Toggle("General downloads", isOn: $viewModel.draft.network.useProxyForGeneralRequests)
-                Toggle("RSS", isOn: $viewModel.draft.network.useProxyForRSS)
                 Toggle("BitTorrent", isOn: $viewModel.draft.network.useProxyForBitTorrent)
                 Toggle("Peer connections", isOn: $viewModel.draft.network.proxyPeerConnections)
             }

@@ -25,8 +25,6 @@ extension NetworkPreferences {
         switch use {
         case .generalRequests:
             useProxyForGeneralRequests
-        case .rss:
-            useProxyForRSS
         case .bitTorrent:
             useProxyForBitTorrent
         }

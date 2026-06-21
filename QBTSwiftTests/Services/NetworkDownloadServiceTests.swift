@@ -336,12 +336,10 @@ struct NetworkDownloadServiceTests {
         preferences.proxyHost = " proxy.local "
         preferences.proxyPort = 9_050
         preferences.useProxyForGeneralRequests = true
-        preferences.useProxyForRSS = false
         preferences.useProxyForBitTorrent = true
 
         let generalProxy = try #require(preferences.proxyConfiguration(for: .generalRequests))
         #expect(generalProxy == .socks5(host: "proxy.local", port: 9_050))
-        #expect(preferences.proxyConfiguration(for: .rss) == nil)
         #expect(preferences.proxyConfiguration(for: .bitTorrent) == .socks5(host: "proxy.local", port: 9_050))
 
         preferences.proxyKind = .none

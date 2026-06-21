@@ -31,7 +31,7 @@ Retain:
 Drop or defer:
 
 - Drop Windows, Linux, daemon, console-only, and Qt-specific app paths.
-- Defer WebUI, RSS, search, SMTP, autorun commands, session restore, file watcher, recursive torrent download, auto-shutdown actions, full settings migration, and Python path adjustment.
+- Defer SMTP, autorun commands, session restore, recursive torrent download, auto-shutdown actions, full settings migration, and Python path adjustment. _(WebUI, RSS, and search were evaluated and removed in cleanup iteration 1; QBTSwift is scoped solely to downloading torrents and magnets.)_
 
 Recommended Swift contracts:
 

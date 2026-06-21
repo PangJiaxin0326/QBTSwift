@@ -55,7 +55,6 @@ final class PreferencesRepository: PreferencesPersisting {
                 maximumConnectionsPerTorrent: await int(forKey: Keys.maximumConnectionsPerTorrent) ?? defaults.network.maximumConnectionsPerTorrent,
                 proxyKind: storedProxyKind,
                 useProxyForBitTorrent: await bool(forKey: Keys.useProxyForBitTorrent) ?? (storedUseProxy ? true : defaults.network.useProxyForBitTorrent),
-                useProxyForRSS: await bool(forKey: Keys.useProxyForRSS) ?? (storedUseProxy ? true : defaults.network.useProxyForRSS),
                 useProxyForGeneralRequests: await bool(forKey: Keys.useProxyForGeneralRequests) ?? (storedUseProxy ? true : defaults.network.useProxyForGeneralRequests),
                 proxyPeerConnections: await bool(forKey: Keys.proxyPeerConnections) ?? (storedUseProxy ? true : defaults.network.proxyPeerConnections)
             ),
@@ -112,7 +111,6 @@ final class PreferencesRepository: PreferencesPersisting {
         await store.set(preferences.network.maximumConnectionsPerTorrent, forKey: Keys.maximumConnectionsPerTorrent)
         await store.set(preferences.network.proxyKind.rawValue, forKey: Keys.proxyKind)
         await store.set(preferences.network.useProxyForBitTorrent, forKey: Keys.useProxyForBitTorrent)
-        await store.set(preferences.network.useProxyForRSS, forKey: Keys.useProxyForRSS)
         await store.set(preferences.network.useProxyForGeneralRequests, forKey: Keys.useProxyForGeneralRequests)
         await store.set(preferences.network.proxyPeerConnections, forKey: Keys.proxyPeerConnections)
         await store.set(preferences.speed.downloadLimitKiBPerSecond, forKey: Keys.speedDownloadLimit)
@@ -247,7 +245,6 @@ final class PreferencesRepository: PreferencesPersisting {
         userDefaults.set(preferences.network.maximumConnectionsPerTorrent, forKey: Keys.maximumConnectionsPerTorrent)
         userDefaults.set(preferences.network.proxyKind.rawValue, forKey: Keys.proxyKind)
         userDefaults.set(preferences.network.useProxyForBitTorrent, forKey: Keys.useProxyForBitTorrent)
-        userDefaults.set(preferences.network.useProxyForRSS, forKey: Keys.useProxyForRSS)
         userDefaults.set(preferences.network.useProxyForGeneralRequests, forKey: Keys.useProxyForGeneralRequests)
         userDefaults.set(preferences.network.proxyPeerConnections, forKey: Keys.proxyPeerConnections)
         userDefaults.set(preferences.speed.downloadLimitKiBPerSecond, forKey: Keys.speedDownloadLimit)
@@ -294,7 +291,6 @@ final class PreferencesRepository: PreferencesPersisting {
         static let maximumConnectionsPerTorrent = "network.maximumConnectionsPerTorrent"
         static let proxyKind = "network.proxyKind"
         static let useProxyForBitTorrent = "network.proxy.useForBitTorrent"
-        static let useProxyForRSS = "network.proxy.useForRSS"
         static let useProxyForGeneralRequests = "network.proxy.useForGeneralRequests"
         static let proxyPeerConnections = "network.proxy.peerConnections"
         static let speedDownloadLimit = "speed.downloadLimitKiBPerSecond"

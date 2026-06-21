@@ -17,16 +17,15 @@ Inspected upstream paths:
 
 Retain:
 
-- Typed preference groups for general UI behavior, transfer-list display, confirmations, add-torrent defaults, download paths, watched folders, connection/proxy use, speed scheduler, RSS, search, and macOS desktop integration.
+- Typed preference groups for general UI behavior, transfer-list display, confirmations, add-torrent defaults, download paths, watched folders, connection/proxy use, speed scheduler, and macOS desktop integration.
 - Explicit defaults close to upstream where they are product behavior, such as exit/delete confirmations on, toolbar/status bar on, status filter sidebar visible, search disabled until enabled, and network proxy off.
 - A durable settings layer with typed load/store, dirty tracking, explicit save, and migration room for old keys.
 - Preference editing as staged state: load current values into a view model, validate edits, then apply changes to repositories/services on save.
 - Watched-folder download rules as typed codable preferences with per-folder save path, category, tags, start behavior, enabled state, recursive scanning, duplicate/overlap validation, security-scoped bookmarks, and Downloads settings editing.
 - Scheduler concepts: start time, end time, and days selector.
-- Search/RSS settings owned by preferences but implemented by their feature services.
 - Advanced settings as a separate expert surface that writes through narrow service protocols, especially for torrent-session tuning.
 - Advanced session settings for incoming connection behavior, listen port, UPnP/NAT-PMP mapping, global/per-torrent connection caps, HTTP/SOCKS5 proxy profile use, normal/alternative speed limits, scheduler state, DHT/PeX/LSD toggles, outgoing connection speed, request queue size, and DHT bootstrap nodes.
-- Window/list state persistence for main window, transfer table, torrent properties, RSS splitters/open folders, and search tabs/header.
+- Window/list state persistence for main window, transfer table, and torrent properties.
 
 Drop or defer:
 
@@ -46,7 +45,7 @@ Implemented advanced session-settings slice:
 
 Recommended Swift contracts:
 
-- `AppPreferences`: value snapshot grouped by `General`, `Downloads`, `Connection`, `Speed`, `RSS`, `Search`, `Advanced`, and `MacOSIntegration`.
+- `AppPreferences`: value snapshot grouped by `General`, `Downloads`, `Connection`, `Speed`, `Advanced`, and `MacOSIntegration`.
 - `PreferencesRepository`: actor for loading, saving, observing, and migrating durable preferences.
 - `PreferenceKey<Value>`: typed key/default metadata for low-level storage.
 - `PreferencesViewModel`: `@MainActor` staged editor with apply/cancel/reset flows.
@@ -62,6 +61,6 @@ Recommended tests:
 - Validation rejects invalid ports and clamps bounded values such as search history and save-path history.
 - Staged edits do not write to repositories or services until apply.
 - Scheduler day/time values round-trip through persistence.
-- Proxy profile toggles for BitTorrent, RSS, and general requests persist independently.
+- Proxy profile toggles for BitTorrent and general requests persist independently.
 - Advanced settings adapter calls only the relevant service methods when values change.
 - Live session-setting application is covered for settings diffing, bridge payload mapping, main-window preference application, validation failures, and scheduler/proxy helper behavior.

@@ -28,8 +28,7 @@ Retain:
 
 - General-purpose download service with URL, user agent, byte limit, save-to-file destination, cancellation, redirects, magnet redirects, structured success/failure status, and persistent cookies.
 - Supported URL scheme checks for HTTP/HTTPS/FTP and explicit magnet redirect handling for torrent acquisition flows.
-- Per-service sequential download throttling for feeds and similar hosts.
-- Proxy configuration with type `none/http/socks5/socks4`, host, port, authentication, hostname lookup, and independent use profiles for BitTorrent, RSS, and general requests.
+- Proxy configuration with type `none/http/socks5/socks4`, host, port, authentication, hostname lookup, and independent use profiles for BitTorrent and general requests.
 - Network helpers for subnet parsing, IP-in-subnet checks, IP ranges, canonical IPv6 scope handling, and SSL certificate validation limits.
 - Reverse DNS and GeoIP concepts for peer detail enrichment, behind optional services.
 - macOS platform services: notification permission/display, Dock reopen handling, open files, torrent/magnet file associations, Dock speed badge, menu bar speed item, and sleep inhibition while downloading/seeding.
@@ -40,19 +39,19 @@ Drop or defer:
 - Drop DBus, Windows, Linux tray, Windows startup, KDE tray workaround, and cross-platform shutdown paths.
 - Defer dynamic DNS, SMTP mail notifications, embedded tracker port forwarding, and automatic program updater until product scope confirms them.
 - Defer custom GeoIP database downloading if peer country display is not in the first details pane.
-- Defer raw cookie editor UI; keep the storage surface available for RSS/search/download helpers.
-- Defer sequential per-host RSS throttling and the remaining proxy preference matrix gaps (SOCKS4, authentication, hostname lookup toggle, and anonymous-mode policy) until a broader network/privacy settings slice defines the product surface.
+- Defer raw cookie editor UI; keep the storage surface available for download helpers.
+- Defer the remaining proxy preference matrix gaps (SOCKS4, authentication, hostname lookup toggle, and anonymous-mode policy) until a broader network/privacy settings slice defines the product surface.
 - Defer low-level wrappers in favor of Swift/AppKit APIs unless a platform feature needs a narrow bridge.
 
 Recommended Swift contracts:
 
 - `NetworkDownloadService`: actor using `URLSession` for async downloads, manual redirect handling, byte limits, destination writes, magnet redirects, proxy-ready sessions, and cancellation.
 - `NetworkDownloadRequest` and `NetworkDownloadResult`: Swift value models with URL, user agent, headers, timeout, byte limit, destination path, final URL, data/file path, and magnet URI.
-- `NetworkDownloading`: Sendable protocol used by app flows, RSS/search/download-from-URL, and tests.
+- `NetworkDownloading`: Sendable protocol used by app flows, download-from-URL, and tests.
 - `SequentialHostLimiter`: actor that serializes requests per host/service with configurable delay.
 - `NetworkProxyConfiguration`: Swift-native HTTP/SOCKS5 configuration with host, port, optional credentials, and URLSession proxy dictionary generation.
 - `ProxyConfigurationStore`: durable proxy settings and per-feature profile toggles.
-- `ProxyApplyingURLSessionFactory`: builds sessions for RSS/search/general requests without exposing proxy details to callers.
+- `ProxyApplyingURLSessionFactory`: builds sessions for general requests without exposing proxy details to callers.
 - `NetworkAddressUtility`: pure helpers for subnets, ranges, IPv6 canonicalization, and SSL file validation.
 - `ReverseDNSService` and `GeoIPService`: optional async lookup protocols.
 - `MacOSPlatformService`: notifications, Dock activation, file/magnet associations, external open requests, and update URLs.
@@ -69,7 +68,7 @@ Implemented macOS slice:
 Implemented advanced network/session slice:
 
 - `NetworkPreferences` now carries incoming-connection, listen-port, UPnP/NAT-PMP, per-torrent connection cap, HTTP/SOCKS5 proxy, per-feature proxy profile, and peer-proxy toggles.
-- `NetworkProxyConfiguration+Preferences` maps the general downloads, RSS, and BitTorrent proxy profiles into a Swift-native proxy configuration without exposing preferences to network callers.
+- `NetworkProxyConfiguration+Preferences` maps the general downloads and BitTorrent proxy profiles into a Swift-native proxy configuration without exposing preferences to network callers.
 - `TorrentSessionSettings` snapshots combine connection, proxy, speed, BitTorrent, and advanced libtorrent settings for the engine boundary.
 - `LibtorrentNativeBridge` applies runtime-safe session settings to libtorrent settings packs: incoming interfaces, port mapping, DHT/LSD, connection limits, speed limits, HTTP/SOCKS5 proxy, peer proxying, rate-accounting flags, outgoing connection speed, request queue size, and DHT bootstrap nodes.
 - PeX changes and per-torrent connection caps are applied to existing and future torrents through libtorrent torrent flags/handle settings at the narrow bridge boundary.

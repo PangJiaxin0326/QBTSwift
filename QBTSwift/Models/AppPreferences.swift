@@ -138,7 +138,6 @@ struct NetworkPreferences: Equatable, Sendable {
     var proxyHost: String
     var proxyPort: Int
     var useProxyForBitTorrent: Bool
-    var useProxyForRSS: Bool
     var useProxyForGeneralRequests: Bool
     var proxyPeerConnections: Bool
 
@@ -152,7 +151,6 @@ struct NetworkPreferences: Equatable, Sendable {
         maximumConnectionsPerTorrent: Int = 100,
         proxyKind: TorrentProxyKind? = nil,
         useProxyForBitTorrent: Bool? = nil,
-        useProxyForRSS: Bool? = nil,
         useProxyForGeneralRequests: Bool? = nil,
         proxyPeerConnections: Bool? = nil
     ) {
@@ -165,7 +163,6 @@ struct NetworkPreferences: Equatable, Sendable {
         self.proxyHost = proxyHost
         self.proxyPort = proxyPort
         self.useProxyForBitTorrent = useProxyForBitTorrent ?? useProxy
-        self.useProxyForRSS = useProxyForRSS ?? useProxy
         self.useProxyForGeneralRequests = useProxyForGeneralRequests ?? useProxy
         self.proxyPeerConnections = proxyPeerConnections ?? useProxy
     }
@@ -178,13 +175,11 @@ struct NetworkPreferences: Equatable, Sendable {
             if newValue {
                 proxyKind = .http
                 useProxyForGeneralRequests = true
-                useProxyForRSS = true
                 useProxyForBitTorrent = true
                 proxyPeerConnections = true
             } else {
                 proxyKind = .none
                 useProxyForGeneralRequests = false
-                useProxyForRSS = false
                 useProxyForBitTorrent = false
                 proxyPeerConnections = false
             }
@@ -215,7 +210,6 @@ enum TorrentProxyKind: String, CaseIterable, Identifiable, Equatable, Hashable, 
 
 enum NetworkProxyUse: Equatable, Sendable {
     case generalRequests
-    case rss
     case bitTorrent
 }
 
@@ -441,7 +435,6 @@ struct TorrentProxySettings: Equatable, Sendable {
     var host: String
     var port: Int
     var useForBitTorrent: Bool
-    var useForRSS: Bool
     var useForGeneralRequests: Bool
     var proxyPeerConnections: Bool
 
@@ -450,7 +443,6 @@ struct TorrentProxySettings: Equatable, Sendable {
         host: String,
         port: Int,
         useForBitTorrent: Bool,
-        useForRSS: Bool,
         useForGeneralRequests: Bool,
         proxyPeerConnections: Bool
     ) {
@@ -458,7 +450,6 @@ struct TorrentProxySettings: Equatable, Sendable {
         self.host = host
         self.port = port
         self.useForBitTorrent = useForBitTorrent
-        self.useForRSS = useForRSS
         self.useForGeneralRequests = useForGeneralRequests
         self.proxyPeerConnections = proxyPeerConnections
     }
@@ -468,7 +459,6 @@ struct TorrentProxySettings: Equatable, Sendable {
         host = preferences.proxyHost
         port = preferences.proxyPort
         useForBitTorrent = preferences.useProxyForBitTorrent
-        useForRSS = preferences.useProxyForRSS
         useForGeneralRequests = preferences.useProxyForGeneralRequests
         proxyPeerConnections = preferences.proxyPeerConnections
     }
@@ -478,7 +468,6 @@ struct TorrentProxySettings: Equatable, Sendable {
         host: "",
         port: 0,
         useForBitTorrent: false,
-        useForRSS: false,
         useForGeneralRequests: false,
         proxyPeerConnections: false
     )

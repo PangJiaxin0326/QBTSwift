@@ -171,7 +171,6 @@ struct PreferencesViewModelTests {
         preferences.network.proxyHost = "127.0.0.1"
         preferences.network.proxyPort = 9_050
         preferences.network.useProxyForBitTorrent = true
-        preferences.network.useProxyForRSS = false
         preferences.network.useProxyForGeneralRequests = true
         preferences.network.proxyPeerConnections = true
         preferences.speed.downloadLimitKiBPerSecond = 1_024
@@ -210,7 +209,6 @@ struct PreferencesViewModelTests {
         #expect(reloaded.network.proxyHost == "127.0.0.1")
         #expect(reloaded.network.proxyPort == 9_050)
         #expect(reloaded.network.useProxyForBitTorrent)
-        #expect(reloaded.network.useProxyForRSS == false)
         #expect(reloaded.network.useProxyForGeneralRequests)
         #expect(reloaded.network.proxyPeerConnections)
         #expect(reloaded.speed.downloadLimitKiBPerSecond == 1_024)
