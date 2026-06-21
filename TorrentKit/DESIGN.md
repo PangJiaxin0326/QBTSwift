@@ -1091,6 +1091,31 @@ must not flake).
 
 **Depends on:** Slice A (Core/Bencode/Metainfo/Magnet/Storage/Resume/Creation).
 
+**Slice B implementation notes (as-built).**
+- `Session` public API landed exactly as §3.1 (no deviation).
+- Added one small Slice-A helper, `Bencode.decodePrefix(_:) -> (value, consumed)`,
+  needed to split the trailing raw chunk from a BEP-9 `ut_metadata` `data`
+  control dict (a bencoded dict immediately followed by raw bytes). Additive;
+  existing Bencode tests stay green.
+- **Liveness mechanisms** (so the loopback transfer can never wedge on a single
+  raced wire message): optimistic `interested` (express interest as soon as we
+  lack a piece, even before the peer's bitfield arrives), an extension-handshake
+  *convergence* reply (a seed re-answers any re-received BEP-10 handshake so a
+  magnet leech always learns `metadata_size`), a ~250 ms per-torrent request
+  driver that re-pumps interest/requests (and re-drives BEP-9 metadata) so a lost
+  wakeup never stalls, and bounded outbound-dial redial with backoff. The
+  peer-feeding seam is `ManagedTorrent.offerPeers([PeerAddress])` (fed by
+  trackers, the injected self-test peer, and—Slice C—DHT); the magnet metadata
+  entry point is the BEP-10/BEP-9 path that, on assembly + SHA-1 match, calls
+  `ManagedTorrent.metadataReceived(_:)`.
+- **Loopback test execution:** `SelfTestLoopbackTests` is `@Suite(..., .serialized)`.
+  The three integration tests each stand up multiple `Session`s with their own
+  `NWListener`/`NWConnection` sockets; running them in parallel saturates the
+  cooperative pool / Network.framework queues and can starve a receive callback.
+  Serializing the suite (not weakening any assertion — each test still does a full
+  real-TCP transfer + byte verification) makes the gate deterministic. Verified
+  non-flaky over 40+ full-suite runs and 25+ `--filter SelfTestLoopback` runs.
+
 ---
 
 ### Slice C — DHT + magnet metadata (magnets resolve peers + metadata for real)

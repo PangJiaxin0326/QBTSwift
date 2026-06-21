@@ -26,6 +26,18 @@ public enum Bencode {
         return value
     }
 
+    /// Decodes a single bencoded value from the *start* of `bytes`, tolerating
+    /// (and reporting) trailing bytes. Used where a bencoded control dict is
+    /// immediately followed by raw payload (BEP-9 ut_metadata `data`).
+    ///
+    /// - Returns: the parsed value and the number of bytes it consumed (so the
+    ///   caller can slice the trailing raw payload as `bytes[consumed...]`).
+    public static func decodePrefix(_ bytes: [UInt8]) throws(BencodeError) -> (value: BencodeValue, consumed: Int) {
+        var parser = Parser(bytes: bytes)
+        let value = try parser.parseValue(depth: 0, captureInfo: false)
+        return (value, parser.index)
+    }
+
     /// Decodes a top-level value and additionally reports the byte range of the
     /// top-level `info` dictionary, if present.
     ///
