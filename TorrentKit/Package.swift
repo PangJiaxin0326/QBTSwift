@@ -48,6 +48,9 @@ let package = Package(
         .testTarget(
             name: "TorrentKitTests",
             dependencies: ["TorrentKit"],
+            resources: [
+                .copy("Fixtures")
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]
