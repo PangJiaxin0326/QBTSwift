@@ -1,3 +1,5 @@
+> **TorrentKit migration note:** the libtorrent Objective-C++ bridge was replaced by the in-tree pure-Swift `TorrentKit` package. Mentions below of `LibtorrentTorrentEngine`, `LibtorrentDownloader`, `LibtorrentNativeBridge`, or `LibtorrentTorrentEngineTests` are historical (those files were deleted); the live engine is `TorrentKitTorrentEngine` over `TorrentKit/`. See `TorrentEngineBoundary.md` and `TorrentKit/DESIGN.md`.
+
 # Network And Platform Inventory
 
 Describes the network and macOS platform code that exists in the app today. The app's sole purpose is downloading torrents and magnets; only the network/platform surface needed for that flow is implemented.

@@ -11,33 +11,71 @@
 ## Swift Target
 
 - `QBTSwift/TorrentEngine/TorrentEngineServicing.swift`
-- `QBTSwift/TorrentEngine/Libtorrent/LibtorrentTorrentEngine.swift`
+- `QBTSwift/TorrentEngine/TorrentKit/TorrentKitTorrentEngine.swift`
+- `QBTSwift/TorrentEngine/TorrentKit/TorrentKitMapping.swift`
 - `QBTSwift/TorrentEngine/Fakes/FakeTorrentEngine.swift`
+- `TorrentKit/` (standalone pure-Swift BitTorrent engine package; see `TorrentKit/DESIGN.md`)
 - `QBTSwift/ViewModels/MainWindowViewModel.swift`
 - `QBTSwift/App/AppEnvironment.swift`
 
 ## Public Surface
 
-- `TorrentEngineServicing` is the Swift-facing torrent engine contract used by the app and view models.
-- `AddMagnetRequest` and `AddTorrentFileEngineRequest` describe add requests without exposing libtorrent or C++ shim types.
-- `TorrentEngineEvent`, `TorrentEngineRejection`, and `TorrentEngineError` keep engine outcomes Swift-native.
-- `LibtorrentTorrentEngine` contains the bridge-facing `LibtorrentDownloadEvent` mapping and owns live snapshot refresh and bridge-backed workflow commands.
+- `TorrentEngineServicing` is the Swift-facing torrent engine contract used by the
+  app and view models.
+- `AddMagnetRequest` and `AddTorrentFileEngineRequest` describe add requests as
+  pure Swift values, with no C++ or libtorrent types anywhere in the app.
+- `TorrentEngineEvent`, `TorrentEngineRejection`, and `TorrentEngineError` keep
+  engine outcomes Swift-native.
+- `TorrentKitTorrentEngine` is the live implementation: it adapts the `TorrentKit`
+  package's `Session` actor to `TorrentEngineServicing`. `TorrentKitMapping`
+  converts `TorrentKit` value types (`TorrentStatus`, `SessionEvent`,
+  `SessionConfiguration`, `InfoHash`, …) to and from the app's `TorrentSnapshot`,
+  `TorrentEngineEvent`, and settings types.
+
+## Engine (TorrentKit)
+
+The BitTorrent protocol implementation lives entirely in the in-tree `TorrentKit`
+SwiftPM package — a from-scratch, pure-Swift engine with **no libtorrent, no
+Boost, and no C++**. It is built on Apple first-party frameworks only (`Network`,
+`CryptoKit`, `Foundation`). Scope: bencode, metainfo/magnet parsing, multi-file
+piece storage, fast-resume, torrent creation, HTTP(S) + UDP (BEP-15) trackers,
+mainline DHT (BEP-5), the BEP-3 peer wire protocol with BEP-10/BEP-9 metadata
+exchange, a piece picker, and an actor `Session` orchestrator. See
+`TorrentKit/DESIGN.md` for the module map and per-BEP details.
+
+> History: earlier phases used an Objective-C++ bridge to Homebrew
+> libtorrent-rasterbar (`TorrentEngine/Libtorrent/`). That bridge — and the
+> libtorrent/Boost build settings — were removed when TorrentKit replaced it.
+> Other inventory docs that still name `LibtorrentTorrentEngine`,
+> `LibtorrentDownloader`, `LibtorrentNativeBridge`, or `LibtorrentTorrentEngineTests`
+> describe that historical bridge era.
 
 ## Behavior
 
-- Retained: add magnet, add `.torrent` file, refresh active statuses, start, force start, pause/stop, remove, queue movement, per-torrent speed limits, selected transfer persistence, stale status suppression after removal, and local deletion fallback when a completed torrent's native handle is already gone. Normal add/start uses libtorrent auto-management, force start explicitly disables it, and pause clears auto-management so queued, forced, and user-stopped torrents stay behaviorally distinct.
-- Intentionally contained: libtorrent event parsing, info-hash normalization, state mapping, progress/rate/ETA calculation, and bridge command calls stay under `TorrentEngine/Libtorrent`.
-- Deferred: remaining non-session torrent mutations, real qBittorrent-style share/seeding stop enforcement, peer/content/tracker mutation, and resume-data policy. The older bridge-era `AddTorrentService`/`TorrentRemovalService` wrappers have been removed; add/remove now goes through `TorrentEngineServicing`.
+- Retained: add magnet, add `.torrent` file, refresh active statuses, start, force
+  start, pause/stop, remove, queue movement, per-torrent speed limits, selected
+  transfer persistence, and stale status suppression after removal. Normal
+  add/start uses queued auto-management; force start disables it; pause clears it
+  so queued, forced, and user-stopped torrents stay behaviorally distinct.
+- Native (newly real in TorrentKit, previously `.unimplemented` in the bridge era):
+  rename, set location, force recheck, and force reannounce.
+- Intentionally contained: peer-wire/tracker/DHT/metadata protocol work,
+  info-hash normalization, state mapping, and progress/rate/ETA calculation all
+  stay inside the `TorrentKit` package, behind its `Session` API.
 
 ## Tests
 
-- `QBTSwiftTests/TorrentEngine/LibtorrentTorrentEngineTests.swift`
+- `TorrentKit/Tests/TorrentKitTests/` (engine unit + loopback integration tests,
+  including the create→seed→download→verify self-test)
+- `QBTSwiftTests/TorrentEngine/TorrentKitTorrentEngineTests.swift`
+- `QBTSwiftTests/TorrentEngine/TorrentKitMappingTests.swift`
 - `QBTSwiftTests/TorrentEngine/FakeTorrentEngineTests.swift`
-- `QBTSwiftTests/ViewModels/AddMagnetViewModelTests.swift`
 - `QBTSwiftTests/ViewModels/MainWindowViewModelTests.swift`
 
-The regressions `removeFinishedTorrentFallsBackToLocalDeleteWhenEngineHandleIsMissing`, `actorDoesNotResurrectTorrentWhenStartCompletesAfterRemoval`, `actorWorkflowCommandsBridgeForceQueueAndLimitsWhenSupported`, `mapperPreservesForcedStartAndPausedAutoManagedState`, `actorRefreshPreservesForcedStartFromBridgeFlags`, `actorPauseAndRefreshClearPreviousForcedStartState`, `liveStatusRefreshClearsForcedQueueStateForStoppedSnapshots`, and `startupAndRefreshDoNotRestoreForcedQueueForStoppedServiceSnapshot` cover completed-handle removal, actor reentrancy, live bridge-backed force/queue/limit commands, pause auto-management state, force-start refresh persistence, and force-start-to-pause clearing through engine, live view-model, and startup/refresh merges.
+## Out of Scope
 
-## Blockers
-
-Full qBittorrent feature parity is still blocked by remaining unported modules and share-rule policy details. Real share/seeding stop enforcement needs a Swift domain layer that keeps seeding handles alive, tracks ratio/time thresholds, defines qBittorrent's any/all matching semantics, and reconciles forced torrents and remove-with-content policy. This slice implements the nearest working fallback by stabilizing the engine boundary those later modules will depend on.
+TorrentKit deliberately omits µTP, message-stream encryption (BEP-8), PEX, local
+service discovery, web seeds (BEP-19), and NAT-PMP/UPnP port mapping. Inbound
+connections are best-effort; downloads proceed over outbound TCP to tracker/DHT
+discovered peers. Real share/seeding-time stop enforcement beyond the stored
+rules remains a domain-layer concern.
