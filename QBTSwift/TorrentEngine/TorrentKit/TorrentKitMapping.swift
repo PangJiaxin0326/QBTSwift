@@ -125,7 +125,11 @@ enum TorrentKitMapping {
             connectionSpeed: max(1, settings.advanced.connectionSpeed),
             requestQueueSize: max(1, settings.advanced.requestQueueSize),
             dhtBootstrapNodes: bootstrapNodes(from: settings.advanced.dhtBootstrapNodes),
-            userAgent: userAgent
+            userAgent: userAgent,
+            // MSE/PE (BEP-8): default to try-encryption-with-plaintext-fallback. The
+            // app has no encryption toggle yet (UI intentionally untouched), so this
+            // carries the engine default through the adapter explicitly.
+            encryptionPolicy: .enabled
         )
     }
 

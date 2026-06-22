@@ -33,6 +33,9 @@ protocol PeerConnectionDelegate: Actor {
     func serveMetadataPiece(_ index: Int) -> (chunk: [UInt8], totalSize: Int)?
     /// The peer disconnected; release its picker availability.
     func peerDisconnected(_ token: PeerToken) async
+    /// An outbound MSE handshake failed under `.enabled`; redial this address once
+    /// in plaintext (the peer is likely plaintext-only). Bounded to one attempt.
+    func mseFallbackRequested(for address: PeerAddress, token: PeerToken) async
     /// Account transferred bytes for status (download adds to `down`).
     func account(down: Int64, up: Int64) async
 }
@@ -79,6 +82,12 @@ actor PeerConnection {
 
     // Pending block requests we owe replies for (used to filter cancels).
     private var pipelineDepth: Int
+
+    /// Whether the handshake (MSE, if any, then BT) has completed. Externally-driven
+    /// sends (interest/requests/haves/metadata) are gated on this so the periodic
+    /// driver can never inject a BT message into the raw MSE handshake stream — that
+    /// would corrupt the obfuscated handshake the peer is mid-parsing.
+    private var handshakeComplete = false
 
     init(
         token: PeerToken,
@@ -155,10 +164,19 @@ actor PeerConnection {
         }
         do {
             try await performHandshake()
+        } catch let PeerWireError.mseFallbackNeeded(address) {
+            // MSE failed under `.enabled`: ask the torrent to redial in plaintext
+            // (bounded to one attempt). Then disconnect this (encrypted) attempt.
+            await delegate?.mseFallbackRequested(for: address, token: token)
+            await delegate?.peerDisconnected(token)
+            return
         } catch {
             await delegate?.peerDisconnected(token)
             return
         }
+        // The wire is now framed BT (post-MSE, post-BT-handshake): it is safe for the
+        // periodic driver to inject interest/requests/haves.
+        handshakeComplete = true
         // Post-handshake setup: extension handshake, then our bitfield.
         await sendExtensionHandshakeIfSupported()
         await sendBitfieldIfReady()
@@ -200,9 +218,15 @@ actor PeerConnection {
     private func performHandshake() async throws {
         let outgoing = Handshake(infoHash: context.infoHash, peerID: context.localPeerID)
         switch role {
-        case .outbound:
-            // We send first, then read theirs.
-            try await transport.send(outgoing.encode())
+        case let .outbound(address):
+            // MSE/PE (BEP-8): for outbound peers, run the obfuscated handshake first
+            // (when the policy allows it). On success the transport is now encrypted
+            // and the BT handshake was sent as the MSE IA, so we only read theirs.
+            let didMSE = try await tryMSEHandshake(outgoing: outgoing, address: address)
+            if !didMSE {
+                // Plaintext path (policy `.disabled`, or MSE skipped): send first.
+                try await transport.send(outgoing.encode())
+            }
             let theirs = try await readHandshake()
             try validate(theirs)
         case .inbound:
@@ -221,6 +245,39 @@ actor PeerConnection {
                 try validate(theirs)
             }
             try await transport.send(outgoing.encode())
+        }
+    }
+
+    /// Attempts the MSE/PE initiator handshake for an outbound peer.
+    ///
+    /// Returns `true` if MSE ran and the BT handshake was already sent as the IA
+    /// (so the caller must not re-send it); `false` if MSE was skipped (policy
+    /// `.disabled`) and the caller should proceed plaintext.
+    ///
+    /// Under `.enabled`, an MSE failure throws ``PeerWireError/mseFallbackNeeded``
+    /// so the torrent can redial this address once in plaintext (the peer is likely
+    /// plaintext-only). Under `.required`, an MSE failure throws normally (the peer
+    /// is dropped, no fallback).
+    private func tryMSEHandshake(outgoing: Handshake, address: PeerAddress) async throws -> Bool {
+        let policy = context.encryptionPolicy
+        guard policy != .disabled else { return false }
+
+        let mse = MSEHandshake(
+            transport: transport,
+            infoHash: context.infoHash,
+            requireEncryption: policy == .required
+        )
+        do {
+            _ = try await mse.runInitiator(initialPayload: outgoing.encode(), timeout: .seconds(15))
+            return true
+        } catch {
+            if policy == .enabled {
+                // The peer likely speaks only plaintext (or RST'd / timed out the
+                // obfuscated handshake). Signal a bounded one-shot plaintext redial.
+                throw PeerWireError.mseFallbackNeeded(address)
+            }
+            // `.required`: no fallback — surface the failure and drop the peer.
+            throw error is MSEError ? PeerWireError.transport("MSE: \(error)") : error
         }
     }
 
@@ -427,6 +484,7 @@ actor PeerConnection {
 
     /// Sends a batch of block requests (the delegate computed them via the picker).
     func sendRequests(_ requests: [BlockRequest]) async {
+        guard handshakeComplete else { return }
         for req in requests {
             try? await transport.send(PeerMessage.request(req).encode())
         }
@@ -434,17 +492,20 @@ actor PeerConnection {
 
     /// Sends a cancel for an endgame-superseded block.
     func sendCancel(_ request: BlockRequest) async {
+        guard handshakeComplete else { return }
         try? await transport.send(PeerMessage.cancel(request).encode())
     }
 
     /// Announces a newly completed piece to the peer.
     func sendHave(_ piece: Int) async {
+        guard handshakeComplete else { return }
         try? await transport.send(PeerMessage.have(piece).encode())
     }
 
     /// Re-evaluates interest against the current local bitfield. Called by the
     /// torrent's periodic driver so a missed interest/unchoke exchange recovers.
     func driveInterest() async {
+        guard handshakeComplete else { return }
         await expressInterestIfNeeded()
     }
 
@@ -453,7 +514,7 @@ actor PeerConnection {
     /// re-sends our extension handshake (in case it raced) and re-requests any
     /// still-missing metadata pieces (idempotent on the seed side).
     func driveMetadata() async {
-        guard remoteSupportsExtensions else { return }
+        guard handshakeComplete, remoteSupportsExtensions else { return }
         if metadataExchange != nil, peerUTMetadataID != nil {
             requestedMetadata = false
             await requestMissingMetadata()
@@ -466,6 +527,7 @@ actor PeerConnection {
 
     /// Advertises our (now-known) bitfield, e.g. after metadata arrives mid-session.
     func sendBitfieldNow() async {
+        guard handshakeComplete else { return }
         sentBitfield = false
         await sendBitfieldIfReady()
     }

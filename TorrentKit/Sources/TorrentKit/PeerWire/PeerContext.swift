@@ -27,6 +27,8 @@ struct PeerContext: Sendable {
     let perPeerRequestCap: Int
     /// Our advertised listen port (0 if none).
     let listenPort: UInt16
+    /// MSE/PE encryption policy (BEP-8) for outbound peers.
+    let encryptionPolicy: EncryptionPolicy
 
     init(
         infoHash: InfoHash,
@@ -36,7 +38,8 @@ struct PeerContext: Sendable {
         rateLimiter: RateLimiter,
         userAgent: String,
         perPeerRequestCap: Int,
-        listenPort: UInt16
+        listenPort: UInt16,
+        encryptionPolicy: EncryptionPolicy = .disabled
     ) {
         self.infoHash = infoHash
         self.localPeerID = localPeerID
@@ -46,5 +49,6 @@ struct PeerContext: Sendable {
         self.userAgent = userAgent
         self.perPeerRequestCap = perPeerRequestCap
         self.listenPort = listenPort
+        self.encryptionPolicy = encryptionPolicy
     }
 }

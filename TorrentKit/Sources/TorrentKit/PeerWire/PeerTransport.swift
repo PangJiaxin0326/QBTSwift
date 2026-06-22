@@ -22,6 +22,23 @@ final class PeerTransport: @unchecked Sendable {
     private var startContinuation: CheckedContinuation<Void, Error>?
     private var didResumeStart = false
 
+    // MARK: - Cipher seam (MSE/PE)
+    //
+    // After the MSE handshake negotiates RC4, the owning connection installs a
+    // per-direction cipher here. Once installed, `send` encrypts and `receive`
+    // decrypts transparently — the rest of the peer wire (BT handshake + message
+    // loop) is unaware encryption is in play. The cipher lock is separate from the
+    // start lock and is held only for the (cheap, in-memory) RC4 transform.
+    //
+    // `pushback` holds already-decrypted leftover payload bytes the handshake
+    // over-read (e.g. the start of B's encrypted BT handshake that arrived
+    // coalesced with the VC). The next `receive()` returns these first, ahead of
+    // any new socket bytes, preserving stream order.
+    private let cipherLock = NSLock()
+    private var sendCipher: RC4?
+    private var recvCipher: RC4?
+    private var pushback: [UInt8] = []
+
     /// Wraps an already-created connection (inbound accept or outbound dial).
     init(connection: NWConnection, label: String) {
         self.connection = connection
@@ -89,8 +106,24 @@ final class PeerTransport: @unchecked Sendable {
         continuation.resume(with: result)
     }
 
-    /// Sends bytes, awaiting transport acknowledgement.
-    func send(_ bytes: [UInt8]) async throws {
+    /// Installs the negotiated per-direction RC4 ciphers and pushes back any
+    /// already-decrypted leftover payload bytes the handshake over-read.
+    ///
+    /// After this call, ``send(_:)`` encrypts with `send` and ``receive()``
+    /// decrypts with `recv`. `leftover` (plaintext, already decrypted by the
+    /// handshake) is returned first by the next ``receive()``, preserving order.
+    /// Pass `nil` ciphers to select plaintext while still pushing back leftover.
+    func installCipher(send: RC4?, recv: RC4?, leftover: [UInt8]) {
+        cipherLock.lock()
+        sendCipher = send
+        recvCipher = recv
+        if !leftover.isEmpty { pushback.append(contentsOf: leftover) }
+        cipherLock.unlock()
+    }
+
+    /// Sends bytes over the RAW socket, bypassing any installed cipher. Used by the
+    /// MSE handshake, which runs before the cipher is installed.
+    func sendRaw(_ bytes: [UInt8]) async throws {
         guard !bytes.isEmpty else { return }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             connection.send(content: Data(bytes), completion: .contentProcessed { error in
@@ -103,8 +136,9 @@ final class PeerTransport: @unchecked Sendable {
         }
     }
 
-    /// Receives the next inbound chunk (1…64 KiB). Returns `nil` at clean EOF.
-    func receive() async throws -> [UInt8]? {
+    /// Receives the next RAW inbound chunk, bypassing any installed cipher. Used by
+    /// the MSE handshake. Returns `nil` at clean EOF.
+    func receiveRaw() async throws -> [UInt8]? {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[UInt8]?, Error>) in
             connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, isComplete, error in
                 if let error {
@@ -118,6 +152,50 @@ final class PeerTransport: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    /// Sends bytes, awaiting transport acknowledgement. Encrypts transparently
+    /// once a cipher is installed.
+    func send(_ bytes: [UInt8]) async throws {
+        guard !bytes.isEmpty else { return }
+        try await sendRaw(encryptForSend(bytes))
+    }
+
+    /// Receives the next inbound chunk (1…64 KiB). Returns `nil` at clean EOF.
+    /// Decrypts transparently once a cipher is installed, and returns any
+    /// pushed-back (already-decrypted) leftover bytes first.
+    func receive() async throws -> [UInt8]? {
+        // Drain pushback (already-decrypted) before touching the socket.
+        if let buffered = takePushback() { return buffered }
+        guard let raw = try await receiveRaw() else { return nil }
+        guard !raw.isEmpty else { return [] }
+        return decryptReceived(raw)
+    }
+
+    // MARK: - Synchronous cipher-state access (lock held only here)
+
+    /// Encrypts `bytes` with the installed send cipher (or returns them unchanged).
+    private func encryptForSend(_ bytes: [UInt8]) -> [UInt8] {
+        cipherLock.lock()
+        defer { cipherLock.unlock() }
+        return sendCipher?.process(bytes) ?? bytes
+    }
+
+    /// Decrypts `bytes` with the installed recv cipher (or returns them unchanged).
+    private func decryptReceived(_ bytes: [UInt8]) -> [UInt8] {
+        cipherLock.lock()
+        defer { cipherLock.unlock() }
+        return recvCipher?.process(bytes) ?? bytes
+    }
+
+    /// Returns and clears any pushed-back (already-decrypted) leftover bytes.
+    private func takePushback() -> [UInt8]? {
+        cipherLock.lock()
+        defer { cipherLock.unlock() }
+        guard !pushback.isEmpty else { return nil }
+        let out = pushback
+        pushback = []
+        return out
     }
 
     /// The remote endpoint, if resolvable.

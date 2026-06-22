@@ -34,6 +34,20 @@ public struct ProxyConfiguration: Sendable, Equatable {
     public static let none = ProxyConfiguration()
 }
 
+/// The peer-connection encryption policy (MSE/PE, BEP-8).
+///
+/// MSE obfuscates and (under RC4) encrypts the peer wire so peers that require or
+/// prefer encrypted connections — many of which RST a plaintext handshake — become
+/// reachable.
+public enum EncryptionPolicy: Sendable, Equatable {
+    /// Plaintext only — never attempt MSE. The pre-MSE behavior.
+    case disabled
+    /// Prefer MSE outbound; fall back to a plaintext handshake if MSE fails.
+    case enabled
+    /// MSE only — drop a peer that won't complete an encrypted handshake.
+    case required
+}
+
 /// The full session configuration, mirroring the app's `TorrentSessionSettings`.
 public struct SessionConfiguration: Sendable, Equatable {
     // MARK: Connection
@@ -85,6 +99,12 @@ public struct SessionConfiguration: Sendable, Equatable {
     /// Tracker User-Agent and extended-handshake `v`.
     public var userAgent: String
 
+    // MARK: Encryption
+
+    /// Peer-connection encryption policy (MSE/PE, BEP-8). Defaults to ``EncryptionPolicy/enabled``
+    /// (try MSE outbound, fall back to plaintext).
+    public var encryptionPolicy: EncryptionPolicy
+
     public init(
         allowIncomingConnections: Bool = true,
         listenPort: UInt16 = 49889,
@@ -103,7 +123,8 @@ public struct SessionConfiguration: Sendable, Equatable {
         connectionSpeed: Int = 10,
         requestQueueSize: Int = 500,
         dhtBootstrapNodes: [String] = SessionConfiguration.defaultBootstrapNodes,
-        userAgent: String = "TorrentKit/0.1"
+        userAgent: String = "TorrentKit/0.1",
+        encryptionPolicy: EncryptionPolicy = .enabled
     ) {
         self.allowIncomingConnections = allowIncomingConnections
         self.listenPort = listenPort
@@ -123,6 +144,7 @@ public struct SessionConfiguration: Sendable, Equatable {
         self.requestQueueSize = requestQueueSize
         self.dhtBootstrapNodes = dhtBootstrapNodes
         self.userAgent = userAgent
+        self.encryptionPolicy = encryptionPolicy
     }
 
     /// The default DHT bootstrap nodes (same set the bridge used).

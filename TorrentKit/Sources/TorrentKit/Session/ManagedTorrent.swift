@@ -50,6 +50,9 @@ actor ManagedTorrent: PeerConnectionDelegate {
     private var dialAttempts: [PeerAddress: Int] = [:]
     /// Maximum dial attempts before giving up on a peer address.
     private let maxDialAttempts = 8
+    /// Addresses to dial plaintext-only (MSE failed once under `.enabled`). Bounded
+    /// to one fallback per address so we never loop MSE→plaintext→MSE.
+    private var plaintextFallbackAddresses: Set<PeerAddress> = []
     private let dialer = PeerDialer()
 
     // MARK: - Accounting
@@ -416,10 +419,13 @@ actor ManagedTorrent: PeerConnectionDelegate {
             return
         }
         dialAttempts[address] = nil  // success: reset the attempt counter
+        // If a prior MSE attempt to this address failed under `.enabled`, dial it
+        // plaintext-only this time (the bounded one-shot fallback).
+        let policyOverride: EncryptionPolicy? = plaintextFallbackAddresses.contains(address) ? .disabled : nil
         let connection = PeerConnection(
             token: token,
             role: .outbound(address),
-            context: makeContext(),
+            context: makeContext(encryptionOverride: policyOverride),
             transport: transport,
             delegate: self
         )
@@ -468,7 +474,7 @@ actor ManagedTorrent: PeerConnectionDelegate {
         }
     }
 
-    private func makeContext() -> PeerContext {
+    private func makeContext(encryptionOverride: EncryptionPolicy? = nil) -> PeerContext {
         PeerContext(
             infoHash: infoHash,
             localPeerID: localPeerID,
@@ -477,7 +483,8 @@ actor ManagedTorrent: PeerConnectionDelegate {
             rateLimiter: rateLimiter,
             userAgent: config.userAgent,
             perPeerRequestCap: min(32, max(4, config.requestQueueSize / 16)),
-            listenPort: 0
+            listenPort: 0,
+            encryptionPolicy: encryptionOverride ?? config.encryptionPolicy
         )
     }
 
@@ -613,6 +620,19 @@ actor ManagedTorrent: PeerConnectionDelegate {
     func serveMetadataPiece(_ index: Int) -> (chunk: [UInt8], totalSize: Int)? {
         guard let raw = rawInfoBytes else { return nil }
         return MetadataExchange.serveChunk(rawInfoBytes: raw, pieceIndex: index)
+    }
+
+    func mseFallbackRequested(for address: PeerAddress, token: PeerToken) async {
+        // Mark this address for a plaintext-only redial (bounded to one attempt:
+        // the dialer reuses the entry, and we never re-add it once consumed). The
+        // actual redial is driven by `peerDisconnected`, called immediately after,
+        // which re-offers the address via `scheduleRedial`. `dialOutbound` then
+        // reads `plaintextFallbackAddresses` and dials with `.disabled`.
+        guard !plaintextFallbackAddresses.contains(address) else { return }
+        plaintextFallbackAddresses.insert(address)
+        // Reset the attempt counter so the fallback redial isn't starved by prior
+        // MSE attempts counting against `maxDialAttempts`.
+        dialAttempts[address] = nil
     }
 
     func peerDisconnected(_ token: PeerToken) async {

@@ -390,8 +390,55 @@ listen accept) connections funnel through the same connection type.
   *have* it (the seed side of the self-test).
 - `struct PeerContext: Sendable` — `infoHash, localPeerID, metainfo
   (TorrentMetainfo?, nil before metadata), pieceStore (PieceStore?),
-  rateLimiter, config`. Connections share immutable context; mutable per-peer
-  state lives in the actor.
+  rateLimiter, config, encryptionPolicy`. Connections share immutable context;
+  mutable per-peer state lives in the actor.
+
+**MSE/PE (BEP-8) integration.** For outbound peers, when `encryptionPolicy ≠
+.disabled`, `PeerConnection.performHandshake()` runs an `MSEHandshake` initiator
+over the **raw** transport *before* the BEP-3 handshake; the BT handshake is sent
+as the MSE **IA** (so it is not re-sent). On success the negotiated RC4 cipher is
+installed into `PeerTransport` and the rest of the wire is transparently
+encrypted. A `handshakeComplete` gate ensures the periodic driver
+(interest/requests/haves) cannot inject a BT message into the raw MSE stream
+mid-handshake (which would corrupt it). Inbound connections are peeked in
+`Session.handleInbound`: a `\x13BitTorrent…` prefix routes plaintext, otherwise
+the `MSEHandshake` responder runs against all served info-hashes. See §1.15 and
+§4.6.
+
+### 1.15 `Crypto` — MSE/PE Message Stream Encryption (BEP-8)
+
+**Responsibility.** The obfuscation/encryption layer that makes
+encrypted-only / encryption-preferring peers reachable (many real peers RST a
+plaintext handshake). Pure first-party crypto — no third-party bignum.
+
+**Files / types.**
+- `struct MSEBignum` — a minimal fixed-purpose unsigned big-integer (little-endian
+  `UInt32` limbs) supporting exactly what DH needs: 96-byte big-endian
+  decode/encode and `modPow(exponent:modulus:)` (square-and-multiply with
+  schoolbook multiply + bit-at-a-time long-division reduction). **Total** on all
+  inputs — never traps on attacker-controlled `Yb` (including 0, 1, P-1).
+- `enum MSECrypto` — the DH group and key derivation. The **canonical 768-bit MSE
+  prime** `P` (taken from libtorrent's `pe_crypto.cpp`, verified 192 hex chars =
+  768 bits — *not* the 1024-bit MODP-2 prime, a common confusion), `G = 2`.
+  Keypair generation (160-bit private exponent), `sharedSecret(peerPublicKey:…)`
+  → **zero-padded 96-byte big-endian `S`** (the classic interop pitfall: a trimmed
+  `S` derives different keys than the peer; we always pad to 96). SHA-1 `keyA`/
+  `keyB`/`req1`/`req2`/`req3` helpers.
+- `final class RC4` — stateful per-direction KSA+PRGA stream cipher, with the
+  mandated **1024-byte keystream discard** at init. XOR-symmetric (encrypt =
+  decrypt). Verified against the public RC4 KATs ("Key"→"Plaintext", etc.).
+- `struct MSEHandshake` (in `PeerWire`) — drives the initiator and responder
+  flows over a `PeerTransport`. **Hostile-input safe**: bounded reads, a bounded
+  VC/req1 search window (≤640/1024 bytes), capped PadC/PadD (≤512) and IA (≤68)
+  lengths, an 8 KiB total-buffer cap, and a wall-clock timeout (cancellation-safe
+  via a `withThrowingTaskGroup` race). Malformed input throws `MSEError`/
+  `PeerWireError` — never traps, hangs, or allocates unboundedly.
+
+**Cipher seam.** `PeerTransport` gains `sendRaw`/`receiveRaw` (used by the
+handshake), `installCipher(send:recv:leftover:)`, and a pushback buffer so
+already-decrypted leftover payload bytes are returned by the next `receive()`
+ahead of new socket bytes. After install, `send`/`receive` encrypt/decrypt
+transparently.
 
 ### 1.12 `PiecePicker` — what to request next
 
@@ -649,7 +696,16 @@ public struct SessionConfiguration: Sendable, Equatable {
 
     public var userAgent: String                // tracker UA / extended-handshake `v`
 
+    // Encryption (MSE/PE, BEP-8)
+    public var encryptionPolicy: EncryptionPolicy   // default .enabled
+
     public static let `default`: SessionConfiguration
+}
+
+public enum EncryptionPolicy: Sendable, Equatable {
+    case disabled   // plaintext only (pre-MSE behavior)
+    case enabled    // try MSE outbound, fall back to plaintext (DEFAULT)
+    case required   // MSE only; drop plaintext-only peers
 }
 
 public struct ProxyConfiguration: Sendable, Equatable {
@@ -806,6 +862,51 @@ log. The stream is **multicast**: every `events()` caller gets its own
 - This is the magnet → metadata path: addMagnet connects to peers (from DHT +
   trackers), does the extended handshake, pulls metadata, then becomes a normal
   download.
+
+### 4.6 Message Stream Encryption / Protocol Encryption (BEP-8 / MSE/PE)
+
+- **Group:** Diffie–Hellman over the canonical **768-bit MSE prime** `P`
+  (libtorrent's `pe_crypto.cpp` value — *not* MODP-1024), `G = 2`. Private
+  exponent `Xa` is 160-bit random; `Ya = G^Xa mod P` and `S = Yb^Xa mod P` are
+  encoded as **96-byte big-endian, zero-padded** (the `S` form is the classic
+  interop pitfall — a trimmed `S` mismatches libtorrent's keys; we always pad).
+- **Initiator (outbound):**
+  1. `Ya ‖ PadA` (PadA 0–512 random).
+  2. Recv `Yb` (first 96 bytes) `‖ PadB`(discard); compute `S`.
+  3. `HASH('req1',S)` (20) `‖ (HASH('req2',SKEY) xor HASH('req3',S))` (20)
+     `‖ ENCRYPT_A( VC ‖ crypto_provide ‖ len(PadC) ‖ PadC ‖ len(IA) ‖ IA )`.
+     `SKEY` = 20-byte info-hash; `crypto_provide` = `00000003` (RC4|plaintext) for
+     `.enabled`, `00000002` (RC4 only) for `.required`; PadC = 0; **IA = the
+     68-byte BT handshake** sent as the initial payload. `ENCRYPT_A` is RC4 with
+     `keyA = HASH('keyA',S,SKEY)`.
+  4. Recv B's reply, **resync on the keyB-encrypted VC** (= first 8 bytes of the
+     keyB keystream after the 1024-byte discard) by searching a **bounded** window
+     (≤640 bytes; fail cleanly if absent). Advance the recv cipher 8 bytes past the
+     VC, then decrypt `crypto_select` (4) `‖ len(PadD)` (2) `‖ PadD`, then the
+     ongoing payload, with `keyB = HASH('keyB',S,SKEY)`.
+  5. `crypto_select == 0x02` → RC4 both ways (encrypt keyA, decrypt keyB);
+     `0x01` → plaintext after the handshake; anything else → reject.
+- **Responder (inbound):** mirrors the flow. Inbound connections are peeked
+  (`Session.handleInbound`): a `\x13BitTorrent…` prefix → plaintext route;
+  otherwise the responder reads `Ya`, replies `Yb ‖ PadB`, searches for
+  `HASH('req1',S)`, matches the `req2 xor req3` selector against **all served
+  info-hashes** to pick the SKEY, decrypts the keyA blob (recovering the IA = the
+  peer's BT handshake), and replies `ENCRYPT_B( VC ‖ crypto_select ‖ len(PadD) )`.
+  Under `.required` a plaintext-only offer is rejected.
+- **RC4:** standard KSA+PRGA; **discard the first 1024 keystream bytes** of each
+  key (keyA, keyB) before use. State is per-direction and applied to the exact
+  in-order byte stream.
+- **Policy & fallback.** `.disabled` = plaintext only. `.enabled` = try MSE
+  outbound; on failure (timeout / VC-not-found / RST) record the address and redial
+  **once** in plaintext (bounded — one fallback per address, via the
+  `ManagedTorrent` dialer redial seam). `.required` = MSE only; no fallback, drop
+  plaintext-only peers.
+- **Hostile-input safety.** Every length/loop is bounded: VC/req1 search windows
+  capped; `len(PadC)`/`len(PadD)` ≤ 512; `len(IA)` ≤ 68; `Yb` read exactly 96
+  bytes under an 8 KiB total-buffer cap; the bignum `modPow` is total for any
+  96-byte `Yb` (0, 1, P-1 included). The whole handshake runs under a
+  cancellation-safe wall-clock timeout. Malformed input throws — never traps,
+  hangs, or allocates unboundedly.
 
 ---
 

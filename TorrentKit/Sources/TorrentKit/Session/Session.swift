@@ -447,21 +447,81 @@ public actor Session {
     }
 
     private func handleInbound(_ connection: NWConnection) async {
-        // Read the inbound handshake to route to the serving torrent, then hand
-        // the parsed handshake + any trailing bytes to a `PeerConnection` so it
-        // does not re-read them.
+        // Peek the first inbound bytes to distinguish a plaintext BT handshake from
+        // an MSE/PE (BEP-8) obfuscated handshake, then route accordingly.
         let transport = PeerTransport(connection: connection, label: "inbound")
         do {
             try await transport.start()
-            let peeked = try await InboundRouter.readHandshake(transport: transport)
-            guard let torrent = torrents[peeked.handshake.infoHash] else {
+            guard let first = try await transport.receiveRaw(), !first.isEmpty else {
                 transport.cancel()
                 return
             }
-            await torrent.acceptInbound(transport, prefetched: peeked)
+            if isPlaintextHandshake(first) || configuration.encryptionPolicy == .disabled {
+                try await routePlaintextInbound(transport, firstBytes: first)
+            } else {
+                try await routeMSEInbound(transport, firstBytes: first)
+            }
         } catch {
             transport.cancel()
         }
+    }
+
+    /// Whether `bytes` begin a plaintext BEP-3 handshake (`\x13BitTorrent…`).
+    private func isPlaintextHandshake(_ bytes: [UInt8]) -> Bool {
+        guard let first = bytes.first, Int(first) == Handshake.protocolBytes.count else { return false }
+        let probe = min(bytes.count - 1, Handshake.protocolBytes.count)
+        guard probe > 0 else { return false }
+        return Array(bytes[1...probe]) == Array(Handshake.protocolBytes[0..<probe])
+    }
+
+    /// Routes a plaintext inbound connection: finish reading the BT handshake (we
+    /// already consumed `firstBytes`) and hand it to the serving torrent.
+    private func routePlaintextInbound(_ transport: PeerTransport, firstBytes: [UInt8]) async throws {
+        var buffer = firstBytes
+        while buffer.count < Handshake.byteCount {
+            guard let chunk = try await transport.receiveRaw() else { throw PeerWireError.connectionClosed }
+            buffer.append(contentsOf: chunk)
+        }
+        let handshake = try Handshake.decode(Array(buffer[0..<Handshake.byteCount]))
+        let trailing = buffer.count > Handshake.byteCount ? Array(buffer[Handshake.byteCount...]) : []
+        guard let torrent = torrents[handshake.infoHash] else {
+            transport.cancel()
+            return
+        }
+        await torrent.acceptInbound(transport, prefetched: PrefetchedHandshake(handshake: handshake, trailing: trailing))
+    }
+
+    /// Routes an MSE/PE inbound connection: run the responder handshake against our
+    /// served info-hashes, install the negotiated cipher, then deliver the
+    /// decrypted IA (the BT handshake) to the matched torrent.
+    private func routeMSEInbound(_ transport: PeerTransport, firstBytes: [UInt8]) async throws {
+        let candidates = order  // served info-hashes
+        guard !candidates.isEmpty else { transport.cancel(); return }
+        let mse = MSEHandshake(
+            transport: transport,
+            infoHash: candidates[0],  // unused on the responder path; candidates drive matching
+            requireEncryption: configuration.encryptionPolicy == .required
+        )
+        let result: MSEHandshake.ResponderResult
+        do {
+            result = try await mse.runResponder(
+                firstBytes: firstBytes,
+                candidateInfoHashes: candidates,
+                timeout: .seconds(15)
+            )
+        } catch {
+            transport.cancel()
+            return
+        }
+        guard let torrent = torrents[result.infoHash] else { transport.cancel(); return }
+        // The decrypted IA is the peer's BT handshake; parse it and route as if it
+        // had arrived in the clear (the transport now decrypts transparently).
+        guard result.ia.count == Handshake.byteCount,
+              let handshake = try? Handshake.decode(result.ia) else {
+            transport.cancel()
+            return
+        }
+        await torrent.acceptInbound(transport, prefetched: PrefetchedHandshake(handshake: handshake, trailing: []))
     }
 
     // MARK: - Helpers

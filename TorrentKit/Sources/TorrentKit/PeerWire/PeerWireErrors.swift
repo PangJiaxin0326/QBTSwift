@@ -19,4 +19,7 @@ enum PeerWireError: Error, Sendable, Equatable {
     case transport(String)
     /// An operation timed out.
     case timedOut
+    /// The MSE/PE handshake failed under the `.enabled` policy; the carried address
+    /// should be redialed once in plaintext (the peer is likely plaintext-only).
+    case mseFallbackNeeded(PeerAddress)
 }
