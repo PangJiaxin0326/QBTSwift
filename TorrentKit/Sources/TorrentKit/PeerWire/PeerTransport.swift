@@ -123,34 +123,66 @@ final class PeerTransport: @unchecked Sendable {
 
     /// Sends bytes over the RAW socket, bypassing any installed cipher. Used by the
     /// MSE handshake, which runs before the cipher is installed.
+    ///
+    /// Cancellation-safe: if the awaiting task is cancelled while the send is
+    /// in flight, the socket is cancelled and the continuation is resumed (exactly
+    /// once) with `CancellationError`. Without this, a cancelled send — e.g. when
+    /// the MSE handshake's wall-clock timeout fires and `cancelAll()`s the drive
+    /// task — would strand the `NWConnection.send` completion and the awaiting task
+    /// would hang forever, because Network.framework never invokes the completion
+    /// for bytes it can't flush to a stalled peer.
     func sendRaw(_ bytes: [UInt8]) async throws {
         guard !bytes.isEmpty else { return }
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            connection.send(content: Data(bytes), completion: .contentProcessed { error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume()
-                }
-            })
+        let box = ContinuationBox<Void>()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                box.install(continuation)
+                connection.send(content: Data(bytes), completion: .contentProcessed { error in
+                    if let error {
+                        box.resume(throwing: error)
+                    } else {
+                        box.resume(returning: ())
+                    }
+                })
+            }
+        } onCancel: {
+            box.cancel()
+            connection.cancel()
         }
     }
 
     /// Receives the next RAW inbound chunk, bypassing any installed cipher. Used by
     /// the MSE handshake. Returns `nil` at clean EOF.
+    ///
+    /// Cancellation-safe: a cancellation while suspended cancels the socket and
+    /// resumes the continuation (exactly once) with `CancellationError`. This is the
+    /// load-bearing tear-down path for the MSE handshake — its bounded reads block
+    /// here waiting for a peer that is itself mid-handshake, so when the handshake's
+    /// timeout (or a torrent teardown) cancels the drive task, this receive MUST
+    /// unwind. A bare `withCheckedThrowingContinuation` (no cancellation handler)
+    /// would leave the `NWConnection.receive` callback pending for bytes that never
+    /// arrive, stranding the continuation and deadlocking the whole connection at
+    /// 0% CPU with its socket held open.
     func receiveRaw() async throws -> [UInt8]? {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[UInt8]?, Error>) in
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, isComplete, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else if let data, !data.isEmpty {
-                    continuation.resume(returning: Array(data))
-                } else if isComplete {
-                    continuation.resume(returning: nil)  // clean EOF
-                } else {
-                    continuation.resume(returning: [])   // empty, keep reading
+        let box = ContinuationBox<[UInt8]?>()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[UInt8]?, Error>) in
+                box.install(continuation)
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, isComplete, error in
+                    if let error {
+                        box.resume(throwing: error)
+                    } else if let data, !data.isEmpty {
+                        box.resume(returning: Array(data))
+                    } else if isComplete {
+                        box.resume(returning: nil)   // clean EOF
+                    } else {
+                        box.resume(returning: [])     // empty, keep reading
+                    }
                 }
             }
+        } onCancel: {
+            box.cancel()
+            connection.cancel()
         }
     }
 
@@ -216,5 +248,76 @@ final class PeerTransport: @unchecked Sendable {
     /// Cancels the socket.
     func cancel() {
         connection.cancel()
+    }
+}
+
+/// A one-shot, thread-safe continuation wrapper that enforces *exactly-once*
+/// resume across the race between an `NWConnection` completion callback and a task
+/// cancellation handler.
+///
+/// The hazard it closes: an `NWConnection.send`/`receive` callback and the
+/// surrounding task's `onCancel` handler run on independent threads and either may
+/// fire first (or both, nearly simultaneously). Resuming a `CheckedContinuation`
+/// twice traps; resuming it zero times hangs the task forever. This box serializes
+/// the two paths under a lock so the first resume wins and any later one is a
+/// no-op, and it handles the case where cancellation arrives *before* the
+/// continuation is even installed (it then resumes immediately on install).
+private final class ContinuationBox<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T, Error>?
+    private var finished = false
+    private var cancelledBeforeInstall = false
+
+    /// Stores the continuation. If cancellation already fired, resumes immediately
+    /// with `CancellationError` so the await cannot be stranded.
+    ///
+    /// The resume is performed inside the critical section. `CheckedContinuation`
+    /// resume is non-blocking (it just schedules the awaiting task), so holding the
+    /// lock across it is cheap and serializes it against the cancel/callback paths.
+    func install(_ continuation: CheckedContinuation<T, Error>) {
+        lock.lock()
+        defer { lock.unlock() }
+        if cancelledBeforeInstall {
+            finished = true
+            continuation.resume(throwing: CancellationError())
+            return
+        }
+        self.continuation = continuation
+    }
+
+    /// Resumes successfully with `value` (first resume wins). `T: Sendable` keeps
+    /// the value safely transferable across the callback thread → awaiting task.
+    func resume(returning value: T) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !finished, let continuation else { return }
+        finished = true
+        self.continuation = nil
+        continuation.resume(returning: value)
+    }
+
+    /// Resumes by throwing `error` (first resume wins).
+    func resume(throwing error: Error) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !finished, let continuation else { return }
+        finished = true
+        self.continuation = nil
+        continuation.resume(throwing: error)
+    }
+
+    /// Resumes with `CancellationError` (first resume wins). If the continuation
+    /// has not been installed yet, defers the cancellation to `install`.
+    func cancel() {
+        lock.lock()
+        defer { lock.unlock() }
+        if finished { return }
+        guard let continuation else {
+            cancelledBeforeInstall = true
+            return
+        }
+        finished = true
+        self.continuation = nil
+        continuation.resume(throwing: CancellationError())
     }
 }
