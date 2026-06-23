@@ -92,14 +92,6 @@ final class PreferencesViewModel {
         onPreferencesApplied?(current)
     }
 
-    func setTransferColumn(_ column: TransferListColumn, isVisible: Bool) {
-        if isVisible {
-            draft.transferList.visibleColumns.insert(column)
-        } else {
-            draft.transferList.visibleColumns.remove(column)
-        }
-    }
-
     func addWatchedFolderRule() {
         let defaultSavePath = draft.downloads.defaultSavePath.trimmingCharacters(in: .whitespacesAndNewlines)
         let directory = URL(
@@ -260,8 +252,15 @@ final class PreferencesViewModel {
             }
         }
 
+        // `.withSecurityScope` is a macOS App Sandbox bookmark option, unavailable
+        // on iOS. Watched folders are macOS-only, so a plain bookmark suffices here.
+        #if os(macOS)
+        let creationOptions: URL.BookmarkCreationOptions = [.withSecurityScope]
+        #else
+        let creationOptions: URL.BookmarkCreationOptions = []
+        #endif
         return try url.bookmarkData(
-            options: [.withSecurityScope],
+            options: creationOptions,
             includingResourceValuesForKeys: nil,
             relativeTo: nil
         )

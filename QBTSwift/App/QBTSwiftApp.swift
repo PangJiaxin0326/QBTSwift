@@ -3,7 +3,11 @@ import SwiftUI
 
 @main
 struct QBTSwiftApp: App {
+    #if os(macOS)
     @NSApplicationDelegateAdaptor(MacOSApplicationDelegate.self) private var appDelegate
+    #else
+    @Environment(\.scenePhase) private var scenePhase
+    #endif
 
     private let modelContainer: ModelContainer
     private let runtimeCoordinator = AppRuntimeCoordinator()
@@ -30,6 +34,7 @@ struct QBTSwiftApp: App {
     }
 
     var body: some Scene {
+        #if os(macOS)
         Window("QBTSwift", id: "main") {
             MainWindowView(viewModel: mainWindowViewModel)
                 .frame(minWidth: 1_100, minHeight: 620)
@@ -42,6 +47,7 @@ struct QBTSwiftApp: App {
                 }
         }
         .windowResizability(.contentMinSize)
+        .windowToolbarStyle(.unified)
         .commands {
             QBTSwiftCommands()
         }
@@ -50,6 +56,26 @@ struct QBTSwiftApp: App {
             SettingsPlaceholderView(viewModel: preferencesViewModel)
                 .modelContainer(modelContainer)
         }
+        #else
+        WindowGroup {
+            MainWindowView(
+                viewModel: mainWindowViewModel,
+                preferencesViewModel: preferencesViewModel
+            )
+            .modelContainer(modelContainer)
+            .onAppear {
+                runtimeCoordinator.start(mainWindowViewModel: mainWindowViewModel)
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .background {
+                    runtimeCoordinator.applicationDidEnterBackground()
+                }
+            }
+        }
+        .commands {
+            QBTSwiftCommands()
+        }
+        #endif
     }
 
     private static func makeModelContainer(configuration: PersistenceConfiguration) -> ModelContainer {

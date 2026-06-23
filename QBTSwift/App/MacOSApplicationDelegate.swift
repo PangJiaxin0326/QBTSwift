@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 
 @MainActor
@@ -106,3 +107,4 @@ final class MacOSApplicationDelegate: NSObject, NSApplicationDelegate {
             .forEach { $0.makeKeyAndOrderFront(nil) }
     }
 }
+#endif

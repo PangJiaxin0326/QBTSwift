@@ -46,6 +46,12 @@ final class UDPDatagramTransport: @unchecked Sendable {
                         self.resumeStart(with: .success(()))
                     case let .failed(error):
                         self.resumeStart(with: .failure(error))
+                    case let .waiting(error):
+                        // No satisfiable path (network down / host unreachable):
+                        // fail fast instead of hanging. Tracker announces are
+                        // advisory and short-lived, so a `.waiting` socket resolves
+                        // as a failure here, matching `PeerTransport.start()`.
+                        self.resumeStart(with: .failure(error))
                     case .cancelled:
                         self.resumeStart(with: .failure(TrackerError.transport("cancelled")))
                     default:

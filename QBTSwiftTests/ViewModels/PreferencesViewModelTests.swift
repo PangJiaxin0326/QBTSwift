@@ -42,21 +42,21 @@ struct PreferencesViewModelTests {
         #expect(viewModel.draft == defaults)
     }
 
-    @Test func transferColumnVisibilityIsStagedUntilApply() async {
+    @Test func transferSidebarToggleIsStagedUntilApply() async {
         let defaults = AppPreferences.defaults(downloadsDirectory: URL(fileURLWithPath: "/Downloads", isDirectory: true))
         let repository = PreferencesRepository(defaultsProvider: { defaults })
         let viewModel = PreferencesViewModel(repository: repository, initialPreferences: defaults)
 
         await viewModel.load()
-        viewModel.setTransferColumn(.category, isVisible: true)
+        viewModel.draft.transferList.showCategoriesAndTagsInSidebar = false
 
-        #expect(viewModel.draft.transferList.visibleColumns.contains(.category))
-        #expect(viewModel.current.transferList.visibleColumns.contains(.category) == false)
+        #expect(viewModel.draft.transferList.showCategoriesAndTagsInSidebar == false)
+        #expect(viewModel.current.transferList.showCategoriesAndTagsInSidebar)
 
         await viewModel.apply()
         let reloaded = await repository.load()
 
-        #expect(reloaded.transferList.visibleColumns.contains(.category))
+        #expect(reloaded.transferList.showCategoriesAndTagsInSidebar == false)
     }
 
     @Test func applySnapshotsDraftAndIgnoresConcurrentApplyOrReset() async throws {
@@ -163,7 +163,7 @@ struct PreferencesViewModelTests {
         let firstRepository = PreferencesRepository(userDefaults: userDefaults, defaultsProvider: { defaults })
         var preferences = defaults
         preferences.downloads.defaultSavePath = "/Persisted"
-        preferences.transferList.visibleColumns.insert(.tags)
+        preferences.transferList.showCategoriesAndTagsInSidebar = false
         preferences.network.listenPort = 51_514
         preferences.network.portMappingEnabled = false
         preferences.network.maximumConnectionsPerTorrent = 77
@@ -201,7 +201,7 @@ struct PreferencesViewModelTests {
         let reloaded = await secondRepository.load()
 
         #expect(reloaded.downloads.defaultSavePath == "/Persisted")
-        #expect(reloaded.transferList.visibleColumns.contains(.tags))
+        #expect(reloaded.transferList.showCategoriesAndTagsInSidebar == false)
         #expect(reloaded.network.listenPort == 51_514)
         #expect(reloaded.network.portMappingEnabled == false)
         #expect(reloaded.network.maximumConnectionsPerTorrent == 77)
@@ -273,12 +273,12 @@ struct PreferencesViewModelTests {
 
         await preferencesViewModel.load()
         preferencesViewModel.draft.downloads.defaultSavePath = "/Applied"
-        preferencesViewModel.draft.transferList.visibleColumns.insert(.category)
+        preferencesViewModel.draft.transferList.showCategoriesAndTagsInSidebar = false
         await preferencesViewModel.apply()
 
         #expect(mainWindowViewModel.preferences.downloads.defaultSavePath == "/Applied")
         #expect(mainWindowViewModel.pendingSavePath == "/Applied")
-        #expect(mainWindowViewModel.visibleTransferColumns.contains(.category))
+        #expect(mainWindowViewModel.preferences.transferList.showCategoriesAndTagsInSidebar == false)
     }
 }
 

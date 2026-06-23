@@ -115,17 +115,26 @@ struct NetworkProxyConfiguration: Equatable, Sendable {
             dictionary = [
                 kCFNetworkProxiesHTTPEnable as String: true,
                 kCFNetworkProxiesHTTPProxy as String: host,
-                kCFNetworkProxiesHTTPPort as String: port,
-                kCFNetworkProxiesHTTPSEnable as String: true,
-                kCFNetworkProxiesHTTPSProxy as String: host,
-                kCFNetworkProxiesHTTPSPort as String: port
+                kCFNetworkProxiesHTTPPort as String: port
             ]
+            #if os(macOS)
+            // The HTTPS proxy dictionary keys are macOS-only; on iOS only the
+            // HTTP proxy keys are available through CFNetwork.
+            dictionary[kCFNetworkProxiesHTTPSEnable as String] = true
+            dictionary[kCFNetworkProxiesHTTPSProxy as String] = host
+            dictionary[kCFNetworkProxiesHTTPSPort as String] = port
+            #endif
         case .socks5:
+            #if os(macOS)
             dictionary = [
                 kCFNetworkProxiesSOCKSEnable as String: true,
                 kCFNetworkProxiesSOCKSProxy as String: host,
                 kCFNetworkProxiesSOCKSPort as String: port
             ]
+            #else
+            // SOCKS proxying via CFNetwork is unavailable on iOS.
+            dictionary = [:]
+            #endif
         }
 
         if let username, username.isEmpty == false {

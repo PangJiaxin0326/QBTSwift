@@ -205,7 +205,14 @@ actor ManagedTorrent: PeerConnectionDelegate {
         connections.removeAll()
         connectionAddresses.removeAll()
         if let coordinator = trackerCoordinator {
-            await coordinator.announceStopped(left: bytesLeft())
+            // The `stopped` announce is best-effort (BEP-3). Fire it without
+            // awaiting: gating teardown on it made torrent removal/stop block on
+            // sequential tracker network I/O, so an unreachable tracker — e.g. a
+            // UDP socket stuck in `.waiting` with no timeout — would hang the
+            // whole operation indefinitely, freezing the remove-confirmation UI
+            // and leaving the torrent dead and un-removable (files never deleted).
+            let left = bytesLeft()
+            Task.detached { await coordinator.announceStopped(left: left) }
         }
         trackerCoordinator = nil
     }

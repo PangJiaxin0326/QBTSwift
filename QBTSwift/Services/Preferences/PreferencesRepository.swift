@@ -42,7 +42,6 @@ final class PreferencesRepository: PreferencesPersisting {
                 deleteDownloadedFilesByDefault: await bool(forKey: Keys.deleteDownloadedFilesByDefault) ?? defaults.confirmations.deleteDownloadedFilesByDefault
             ),
             transferList: TransferListPreferences(
-                visibleColumns: Self.columns(from: await string(forKey: Keys.visibleTransferColumns)) ?? defaults.transferList.visibleColumns,
                 showCategoriesAndTagsInSidebar: await bool(forKey: Keys.showCategoriesAndTagsInSidebar) ?? defaults.transferList.showCategoriesAndTagsInSidebar
             ),
             network: NetworkPreferences(
@@ -100,7 +99,6 @@ final class PreferencesRepository: PreferencesPersisting {
         await store.set(Self.watchedFoldersString(from: preferences.downloads.watchedFolders), forKey: Keys.watchedFolders)
         await store.set(preferences.confirmations.confirmTorrentRemoval, forKey: Keys.confirmTorrentRemoval)
         await store.set(preferences.confirmations.deleteDownloadedFilesByDefault, forKey: Keys.deleteDownloadedFilesByDefault)
-        await store.set(Self.columnsString(from: preferences.transferList.visibleColumns), forKey: Keys.visibleTransferColumns)
         await store.set(preferences.transferList.showCategoriesAndTagsInSidebar, forKey: Keys.showCategoriesAndTagsInSidebar)
         await store.set(preferences.network.allowIncomingConnections, forKey: Keys.allowIncomingConnections)
         await store.set(preferences.network.useProxy, forKey: Keys.useProxy)
@@ -144,25 +142,6 @@ final class PreferencesRepository: PreferencesPersisting {
         let defaults = defaultsProvider()
         await save(defaults)
         return defaults
-    }
-
-    private static func columns(from value: String?) -> Set<TransferListColumn>? {
-        guard let value else {
-            return nil
-        }
-
-        let columns = value
-            .split(separator: ",")
-            .compactMap { TransferListColumn(rawValue: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-
-        return columns.isEmpty ? nil : Set(columns)
-    }
-
-    private static func columnsString(from columns: Set<TransferListColumn>) -> String {
-        TransferListColumn.allCases
-            .filter { columns.contains($0) }
-            .map(\.rawValue)
-            .joined(separator: ",")
     }
 
     private static func watchedFolders(from value: String?) -> [WatchedFolderRule]? {
@@ -234,7 +213,6 @@ final class PreferencesRepository: PreferencesPersisting {
         userDefaults.set(Self.watchedFoldersString(from: preferences.downloads.watchedFolders), forKey: Keys.watchedFolders)
         userDefaults.set(preferences.confirmations.confirmTorrentRemoval, forKey: Keys.confirmTorrentRemoval)
         userDefaults.set(preferences.confirmations.deleteDownloadedFilesByDefault, forKey: Keys.deleteDownloadedFilesByDefault)
-        userDefaults.set(Self.columnsString(from: preferences.transferList.visibleColumns), forKey: Keys.visibleTransferColumns)
         userDefaults.set(preferences.transferList.showCategoriesAndTagsInSidebar, forKey: Keys.showCategoriesAndTagsInSidebar)
         userDefaults.set(preferences.network.allowIncomingConnections, forKey: Keys.allowIncomingConnections)
         userDefaults.set(preferences.network.useProxy, forKey: Keys.useProxy)
@@ -280,7 +258,6 @@ final class PreferencesRepository: PreferencesPersisting {
         static let watchedFolders = "downloads.watchedFolders"
         static let confirmTorrentRemoval = "confirmations.confirmTorrentRemoval"
         static let deleteDownloadedFilesByDefault = "confirmations.deleteDownloadedFilesByDefault"
-        static let visibleTransferColumns = "transferList.visibleColumns"
         static let showCategoriesAndTagsInSidebar = "transferList.showCategoriesAndTagsInSidebar"
         static let allowIncomingConnections = "network.allowIncomingConnections"
         static let useProxy = "network.useProxy"

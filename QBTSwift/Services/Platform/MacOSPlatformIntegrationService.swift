@@ -1,6 +1,9 @@
-import AppKit
 import Foundation
 import UserNotifications
+
+#if os(macOS)
+import AppKit
+#endif
 
 struct DockBadgeState: Equatable, Sendable {
     var title: String?
@@ -200,27 +203,90 @@ struct StateOnlyMacOSPlatformRuntimeAdapter: MacOSPlatformRuntimeAdapting {
     func openExternalURL(_ url: URL) async {}
 }
 
+/// User-notification delivery is identical on macOS and iOS (both use
+/// `UserNotifications`), so the logic lives here and is shared by both platform
+/// adapters below.
+@MainActor
+enum PlatformNotificationCenter {
+    static func authorizationStatus() async -> MacOSPlatformNotificationAuthorizationStatus {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        return MacOSPlatformNotificationAuthorizationStatus(settings.authorizationStatus)
+    }
+
+    static func requestAuthorization() async throws -> Bool {
+        try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+    }
+
+    static func deliver(_ notification: MacOSPlatformNotification) async throws {
+        let content = UNMutableNotificationContent()
+        content.title = notification.title
+        content.body = notification.body
+
+        let request = UNNotificationRequest(
+            identifier: UUID().uuidString,
+            content: content,
+            trigger: nil
+        )
+
+        try await UNUserNotificationCenter.current().add(request)
+    }
+}
+
+#if os(macOS)
 struct LiveMacOSPlatformRuntimeAdapter: MacOSPlatformRuntimeAdapting {
     func apply(state: MacOSPlatformRuntimeState) async {
         await LiveMacOSPlatformRuntime.shared.apply(state: state)
     }
 
     func notificationAuthorizationStatus() async -> MacOSPlatformNotificationAuthorizationStatus {
-        await LiveMacOSPlatformRuntime.shared.notificationAuthorizationStatus()
+        await PlatformNotificationCenter.authorizationStatus()
     }
 
     func requestNotificationAuthorization() async throws -> Bool {
-        try await LiveMacOSPlatformRuntime.shared.requestNotificationAuthorization()
+        try await PlatformNotificationCenter.requestAuthorization()
     }
 
     func deliver(notification: MacOSPlatformNotification) async throws {
-        try await LiveMacOSPlatformRuntime.shared.deliver(notification: notification)
+        try await PlatformNotificationCenter.deliver(notification)
     }
 
     func openExternalURL(_ url: URL) async {
         await LiveMacOSPlatformRuntime.shared.openExternalURL(url)
     }
 }
+#elseif os(iOS)
+import UIKit
+
+struct LiveIOSPlatformRuntimeAdapter: MacOSPlatformRuntimeAdapting {
+    func apply(state: MacOSPlatformRuntimeState) async {
+        // iOS has no Dock badge text or menu-bar status item. The closest analogue
+        // to macOS sleep inhibition is keeping the screen awake while transfers are
+        // active — iOS cannot keep the *system* awake while backgrounded.
+        let keepScreenAwake = state.isSleepInhibited
+        await MainActor.run {
+            UIApplication.shared.isIdleTimerDisabled = keepScreenAwake
+        }
+    }
+
+    func notificationAuthorizationStatus() async -> MacOSPlatformNotificationAuthorizationStatus {
+        await PlatformNotificationCenter.authorizationStatus()
+    }
+
+    func requestNotificationAuthorization() async throws -> Bool {
+        try await PlatformNotificationCenter.requestAuthorization()
+    }
+
+    func deliver(notification: MacOSPlatformNotification) async throws {
+        try await PlatformNotificationCenter.deliver(notification)
+    }
+
+    func openExternalURL(_ url: URL) async {
+        await MainActor.run {
+            UIApplication.shared.open(url)
+        }
+    }
+}
+#endif
 
 actor MacOSPlatformIntegrationService: MacOSPlatformIntegrating {
     private let runtime: any MacOSPlatformRuntimeAdapting
@@ -398,12 +464,18 @@ private extension MacOSPlatformNotificationAuthorizationStatus {
             self = .denied
         case .authorized, .provisional:
             self = .authorized
+        #if os(iOS)
+        case .ephemeral:
+            // App Clip ephemeral authorization can still deliver notifications.
+            self = .authorized
+        #endif
         @unknown default:
             self = .denied
         }
     }
 }
 
+#if os(macOS)
 @MainActor
 private final class LiveMacOSPlatformRuntime {
     static let shared = LiveMacOSPlatformRuntime()
@@ -415,29 +487,6 @@ private final class LiveMacOSPlatformRuntime {
         NSApplication.shared.dockTile.badgeLabel = state.dockBadge.title
         updateMenuBarSpeed(state.menuBarSpeed)
         updateSleepInhibition(isEnabled: state.isSleepInhibited)
-    }
-
-    func notificationAuthorizationStatus() async -> MacOSPlatformNotificationAuthorizationStatus {
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
-        return MacOSPlatformNotificationAuthorizationStatus(settings.authorizationStatus)
-    }
-
-    func requestNotificationAuthorization() async throws -> Bool {
-        try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
-    }
-
-    func deliver(notification: MacOSPlatformNotification) async throws {
-        let content = UNMutableNotificationContent()
-        content.title = notification.title
-        content.body = notification.body
-
-        let request = UNNotificationRequest(
-            identifier: UUID().uuidString,
-            content: content,
-            trigger: nil
-        )
-
-        try await UNUserNotificationCenter.current().add(request)
     }
 
     func openExternalURL(_ url: URL) {
@@ -479,3 +528,4 @@ private final class LiveMacOSPlatformRuntime {
         }
     }
 }
+#endif

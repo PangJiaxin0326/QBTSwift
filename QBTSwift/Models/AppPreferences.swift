@@ -65,68 +65,11 @@ struct ConfirmationPreferences: Equatable, Sendable {
 }
 
 struct TransferListPreferences: Equatable, Sendable {
-    var visibleColumns: Set<TransferListColumn>
     var showCategoriesAndTagsInSidebar: Bool
 
     static let defaults = TransferListPreferences(
-        visibleColumns: Set(TransferListColumn.defaultColumns),
         showCategoriesAndTagsInSidebar: true
     )
-}
-
-enum TransferListColumn: String, CaseIterable, Identifiable, Equatable, Hashable, Sendable {
-    case queue
-    case name
-    case size
-    case progress
-    case status
-    case downloadSpeed
-    case uploadSpeed
-    case ratio
-    case eta
-    case category
-    case tags
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .queue:
-            "#"
-        case .name:
-            "Name"
-        case .size:
-            "Size"
-        case .progress:
-            "Done"
-        case .status:
-            "Status"
-        case .downloadSpeed:
-            "Down Speed"
-        case .uploadSpeed:
-            "Up Speed"
-        case .ratio:
-            "Ratio"
-        case .eta:
-            "ETA"
-        case .category:
-            "Category"
-        case .tags:
-            "Tags"
-        }
-    }
-
-    static let defaultColumns: [TransferListColumn] = [
-        .queue,
-        .name,
-        .size,
-        .progress,
-        .status,
-        .downloadSpeed,
-        .uploadSpeed,
-        .ratio,
-        .eta
-    ]
 }
 
 struct NetworkPreferences: Equatable, Sendable {

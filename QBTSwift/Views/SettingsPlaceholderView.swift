@@ -84,7 +84,9 @@ struct SettingsPlaceholderView: View {
             }
             .padding()
         }
+        #if os(macOS)
         .frame(width: 820, height: 660)
+        #endif
         .task {
             if viewModel.hasLoaded == false {
                 await viewModel.load()
@@ -206,7 +208,9 @@ struct SettingsPlaceholderView: View {
                     set: { viewModel.setWatchedFolderTags($0, for: rule.wrappedValue.id) }
                 ))
                 Toggle("Start", isOn: rule.startImmediately)
+                    #if os(macOS)
                     .toggleStyle(.checkbox)
+                    #endif
             }
         }
         .padding(.vertical, 4)
@@ -215,15 +219,6 @@ struct SettingsPlaceholderView: View {
     private var transferListForm: some View {
         Form {
             Toggle("Show categories and tags in sidebar", isOn: $viewModel.draft.transferList.showCategoriesAndTagsInSidebar)
-
-            Section("Columns") {
-                ForEach(TransferListColumn.allCases) { column in
-                    Toggle(column.title, isOn: Binding(
-                        get: { viewModel.draft.transferList.visibleColumns.contains(column) },
-                        set: { viewModel.setTransferColumn(column, isVisible: $0) }
-                    ))
-                }
-            }
         }
         .formStyle(.grouped)
         .padding()

@@ -16,8 +16,9 @@ import PackageDescription
 let package = Package(
     name: "TorrentKit",
     platforms: [
-        // Deployment target macOS 26+. Newest first-party APIs only.
-        .macOS(.v26)
+        // Deployment target macOS 26+ / iOS 26+. Newest first-party APIs only.
+        .macOS(.v26),
+        .iOS(.v26)
     ],
     products: [
         .library(

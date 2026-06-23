@@ -16,6 +16,13 @@ struct AppEnvironment {
 
     static let live: AppEnvironment = {
         let torrentEngine = TorrentKitTorrentEngine(configuration: .default)
+        let platformRuntime: any MacOSPlatformRuntimeAdapting = {
+            #if os(macOS)
+            LiveMacOSPlatformRuntimeAdapter()
+            #else
+            LiveIOSPlatformRuntimeAdapter()
+            #endif
+        }()
         return AppEnvironment(
             torrentListService: InMemoryTorrentListService(snapshots: []),
             persistenceConfiguration: .appDefault,
@@ -24,7 +31,7 @@ struct AppEnvironment {
             watchedFolderService: WatchedTorrentFolderService(),
             preferencesRepository: PreferencesRepository(userDefaults: .standard),
             logService: AppLogService(),
-            platformIntegrationService: MacOSPlatformIntegrationService(runtime: LiveMacOSPlatformRuntimeAdapter()),
+            platformIntegrationService: MacOSPlatformIntegrationService(runtime: platformRuntime),
             sessionSettingsApplier: torrentEngine,
             initialPreferences: AppPreferences.defaults(downloadsDirectory: AppDirectories.defaultDownloadsDirectoryOrTemporary())
         )

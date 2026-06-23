@@ -110,7 +110,7 @@ final class MainWindowViewModel {
         downloadRecordStore: (any DownloadRecordStoring)? = nil,
         downloadsDirectoryProvider: @escaping @Sendable () throws -> URL = AppDirectories.defaultDownloadsDirectory,
         preferencesRepository: PreferencesRepository? = nil,
-        platformService: any TorrentWorkflowPlatformServicing = MacTorrentWorkflowPlatformService(),
+        platformService: any TorrentWorkflowPlatformServicing = DefaultTorrentWorkflowPlatformService.make(),
         logService: AppLogService = AppLogService(),
         platformIntegrationService: any MacOSPlatformIntegrating = MacOSPlatformIntegrationService(),
         sessionSettingsApplier: (any TorrentSessionSettingsApplying)? = nil,
@@ -197,6 +197,17 @@ final class MainWindowViewModel {
         )
     }
 
+    /// The primary visible-selected snapshot, surfaced for the inspector so it
+    /// can read raw state for tint / pill / action enablement.
+    var inspectorTorrent: TorrentSnapshot? {
+        visibleSelectedTorrent
+    }
+
+    /// Title of the currently selected sidebar filter (drives the toolbar title).
+    var selectedFilterTitle: String {
+        sidebarFilters.first { $0.id == selectedFilterID }?.title ?? "Transfers"
+    }
+
     var canStartSelectedTorrent: Bool {
         visibleSelectedTorrents.contains { torrent in
             torrent.state.isStopped && canControlTorrentInEngine(torrent)
@@ -270,10 +281,6 @@ final class MainWindowViewModel {
         }
 
         return filters
-    }
-
-    var visibleTransferColumns: Set<TransferListColumn> {
-        preferences.transferList.visibleColumns
     }
 
     @discardableResult

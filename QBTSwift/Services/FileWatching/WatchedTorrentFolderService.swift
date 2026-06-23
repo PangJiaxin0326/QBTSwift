@@ -128,9 +128,16 @@ struct WatchedFolderRule: Codable, Hashable, Identifiable, Sendable {
         }
 
         var isStale = false
+        // Security-scoped bookmarks are a macOS App Sandbox concept; the option
+        // is unavailable on iOS (watched folders are a macOS-only feature).
+        #if os(macOS)
+        let resolutionOptions: URL.BookmarkResolutionOptions = [.withSecurityScope]
+        #else
+        let resolutionOptions: URL.BookmarkResolutionOptions = []
+        #endif
         return try URL(
             resolvingBookmarkData: bookmark,
-            options: [.withSecurityScope],
+            options: resolutionOptions,
             relativeTo: nil,
             bookmarkDataIsStale: &isStale
         )
